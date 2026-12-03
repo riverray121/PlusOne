@@ -91,15 +91,29 @@ struct BreakManager {
         )
     }
 
+    // The budget counts only usage after monitoring starts. The default
+    // event also counts earlier usage in the same window, so a break armed
+    // or re-armed mid-window would open with part of its minutes spent.
     private func events(for rule: BreakRule) -> [DeviceActivityEvent.Name: DeviceActivityEvent] {
-        [
-            Self.spentEvent: DeviceActivityEvent(
+        let threshold = DateComponents(minute: rule.minutes)
+        let event: DeviceActivityEvent
+        if #available(iOS 17.4, *) {
+            event = DeviceActivityEvent(
                 applications: rule.selection.applicationTokens,
                 categories: rule.selection.categoryTokens,
                 webDomains: rule.selection.webDomainTokens,
-                threshold: DateComponents(minute: rule.minutes)
+                threshold: threshold,
+                includesPastActivity: false
             )
-        ]
+        } else {
+            event = DeviceActivityEvent(
+                applications: rule.selection.applicationTokens,
+                categories: rule.selection.categoryTokens,
+                webDomains: rule.selection.webDomainTokens,
+                threshold: threshold
+            )
+        }
+        return [Self.spentEvent: event]
     }
 
     // MARK: Window state
