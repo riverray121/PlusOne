@@ -86,11 +86,16 @@ struct CaptureView: View {
                 ProgressView(value: faceCheck.progress)
                     .tint(.green)
 
-                Text("Get both faces close to the camera and hold still.")
+                Text("Hold the phone still with both of you in view.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
 
-                if faceCheck.depthActive {
+                if faceCheck.depthStalled {
+                    Label("The depth camera stopped responding. Restart your phone, then try again.", systemImage: "exclamationmark.triangle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.orange)
+                        .multilineTextAlignment(.center)
+                } else if faceCheck.depthActive {
                     Label("Depth check on: faces on photos or screens don't count.", systemImage: "cube.transparent")
                         .font(.caption2)
                         .foregroundStyle(.secondary)

@@ -15,13 +15,15 @@ Doomscroll if you must, but not alone.
 
 ## How unlocking works
 
-1. Opening a blocked app shows a block screen with one button: **Unlock with a
-   selfie**. It opens PlusOne through a notification.
-2. PlusOne checks the front camera live. It passes when two faces, each close
-   enough to be physically present, stay in frame for 1.5 seconds of
-   continuous video. A blink or a dropped frame does not reset the hold.
-3. On iPhones with a TrueDepth camera, each face must also have real 3D depth
-   (a nose closer than the cheeks), which rejects photos and screens.
+1. Opening a blocked app shows a block screen with one button: **Unlock**. It
+   opens PlusOne through a notification.
+2. PlusOne checks the front camera live. It passes when two faces stay in frame
+   for 1.5 seconds of continuous video. A blink or a dropped frame does not
+   reset the hold.
+3. On iPhones with a TrueDepth camera, each face within 1.5 m must also have
+   real 3D depth (a nose closer than the cheeks), which rejects photos and
+   screens. A face further back counts without it, as long as a face within
+   range passes.
 4. A pass unlocks the item you tapped for its session length. iOS Screen Time
    re-locks it when the time is used, whether or not PlusOne is running.
 
