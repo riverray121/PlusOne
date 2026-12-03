@@ -19,7 +19,7 @@ struct ScheduledBreaksView: View {
                         HStack {
                             Label(rule.timeLabel, systemImage: "cup.and.saucer.fill")
                             Spacer()
-                            Text("\(rule.minutes) min / \(hoursOrMinutesLabel(rule.windowMinutes))")
+                            Text("\(durationLabel(rule.minutes)) in \(durationLabel(rule.windowMinutes))")
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -103,22 +103,20 @@ struct BreakEditView: View {
             Section {
                 if editing {
                     DatePicker("Starts at", selection: startTime, displayedComponents: .hourAndMinute)
-                    NumberField(
+                    DurationRow(
                         title: "Window",
-                        value: $rule.windowMinutes,
-                        range: SettingLimits.minScheduleMinutes...SettingLimits.maxWindowMinutes,
-                        units: [.minutes, .hours]
+                        minutes: $rule.windowMinutes,
+                        range: SettingLimits.minScheduleMinutes...SettingLimits.maxWindowMinutes
                     )
-                    NumberField(
-                        title: "Minutes of use",
-                        value: $rule.minutes,
-                        range: 1...rule.windowMinutes,
-                        units: [.minutes, .hours]
+                    DurationRow(
+                        title: "Time to use",
+                        minutes: $rule.minutes,
+                        range: 1...rule.windowMinutes
                     )
                 } else {
                     ValueRow(title: "Starts at", value: rule.timeLabel)
-                    ValueRow(title: "Window", value: hoursOrMinutesLabel(rule.windowMinutes))
-                    ValueRow(title: "Minutes of use", value: hoursOrMinutesLabel(rule.minutes))
+                    ValueRow(title: "Window", value: durationLabel(rule.windowMinutes))
+                    ValueRow(title: "Time to use", value: durationLabel(rule.minutes))
                 }
             } footer: {
                 Text("The minutes are a budget you can spend at any point during the window. Blocking comes back once the minutes are used up or the window ends. Screen Time needs a window of at least 15 minutes and less than a full day.")

@@ -23,13 +23,14 @@ struct AntiTamperView: View {
             }
 
             Section {
-                // Proposed only when an edit is finished: every keystroke
+                // Proposed only when the wheels close: every wheel tick
                 // would otherwise queue its own pending change.
-                NumberField(
+                DurationRow(
                     title: "Change delay",
-                    value: $delay,
+                    minutes: $delay,
                     range: 0...SettingLimits.maxWaitMinutes,
-                    units: [.minutes, .hours, .days]
+                    showsDays: true,
+                    zeroLabel: "Off"
                 ) {
                     guard delay != SharedStore.shared.delayMinutes else { return }
                     if !proposeOrNotify(.setDelay(delay), into: $queued) {
@@ -56,7 +57,6 @@ struct AntiTamperView: View {
             FriendPairingSection(queued: $queued, sharePresentation: $sharePresentation)
             FriendInboxSection()
         }
-        .numberPadDoneButton()
         .navigationTitle("Anti-tamper")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $sharePresentation) { presentation in

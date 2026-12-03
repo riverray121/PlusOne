@@ -30,8 +30,8 @@ friend approval of weakening changes via CloudKit.
 ## Feature 2: Settings change delay
 
 ### How it works
-- One delay duration, typed in settings in minutes, hours or days; 0 turns
-  it off.
+- One delay duration, picked in settings on day, hour and minute wheels; 0
+  turns it off.
 - Weakenings covered: removing an app or website from the blocked list,
   lengthening unlock duration, disabling cooldown or daily cap, turning off
   delete prevention, unpairing a friend (feature 3), and shortening the delay

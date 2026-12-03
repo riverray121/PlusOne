@@ -27,15 +27,11 @@ enum AppGroup {
     static let breakStartNotificationId = "com.riverray.plusone.breakStart"
 }
 
-func pluralMinutes(_ n: Int) -> String {
-    n == 1 ? "1 minute" : "\(n) minutes"
-}
-
 func pluralItems(_ n: Int) -> String {
     n == 1 ? "1 item" : "\(n) items"
 }
 
-// Bounds for typed settings. Only the schedule bounds come from Screen Time;
+// Bounds for duration and count settings. Only the schedule bounds come from Screen Time;
 // the rest keep a value inside what its unit means.
 enum SettingLimits {
     // DeviceActivity rejects schedules shorter than this.
@@ -50,21 +46,24 @@ enum SettingLimits {
     static let maxCount = 999
 }
 
-// "45 min" / "90 min" / "2 hours" / "3 days", in the largest unit that
-// divides evenly.
-func hoursOrMinutesLabel(_ minutes: Int) -> String {
-    if minutes > 0, minutes % (24 * 60) == 0 {
-        let days = minutes / (24 * 60)
-        return days == 1 ? "1 day" : "\(days) days"
-    }
-    guard minutes > 0, minutes % 60 == 0 else { return "\(minutes) min" }
-    let hours = minutes / 60
-    return hours == 1 ? "1 hour" : "\(hours) hours"
+// A minute count in days, hours and minutes, largest first, with zero parts
+// left out: "45 minutes", "10 hours", "1 hour 30 minutes", "2 days 3 hours".
+func durationLabel(_ minutes: Int) -> String {
+    guard minutes > 0 else { return "0 minutes" }
+    let parts: [(Int, String)] = [
+        (minutes / (24 * 60), "day"),
+        (minutes % (24 * 60) / 60, "hour"),
+        (minutes % 60, "minute"),
+    ]
+    return parts
+        .filter { $0.0 > 0 }
+        .map { $0.0 == 1 ? "1 \($0.1)" : "\($0.0) \($0.1)s" }
+        .joined(separator: " ")
 }
 
-// "Off" for 0, otherwise the duration as hoursOrMinutesLabel spells it.
+// "Off" for 0, otherwise the duration as durationLabel spells it.
 func durationOrOffLabel(_ minutes: Int) -> String {
-    minutes > 0 ? hoursOrMinutesLabel(minutes) : "Off"
+    minutes > 0 ? durationLabel(minutes) : "Off"
 }
 
 extension FamilyActivitySelection {

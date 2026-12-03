@@ -136,7 +136,7 @@ struct CaptureView: View {
                 .foregroundStyle(.green)
             Text("You're in")
                 .font(.largeTitle.bold())
-            Text("Return to your app. It's unlocked for \(pluralMinutes(SessionManager.shared.rule(containing: target)?.durationMinutes ?? 5)) of use, then locks itself.")
+            Text("Return to your app. It's unlocked for \(durationLabel(SessionManager.shared.rule(containing: target)?.durationMinutes ?? 5)) of use, then locks itself.")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
             Spacer()
@@ -164,7 +164,7 @@ struct CaptureView: View {
             refusalView(
                 icon: "hourglass",
                 title: "Cooling down",
-                message: "Next unlock available in \(Self.minutesUp(remaining)) min."
+                message: "Next unlock available in \(durationLabel(Self.minutesUp(remaining)))."
             )
         case .capReached(let cap):
             refusalView(

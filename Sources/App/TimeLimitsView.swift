@@ -19,7 +19,7 @@ struct TimeLimitsView: View {
                         HStack {
                             Label(pluralItems(rule.itemCount), systemImage: "hourglass")
                             Spacer()
-                            Text("\(rule.minutes) min / \(rule.period.label)")
+                            Text("\(durationLabel(rule.minutes)) per \(rule.period.label)")
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -88,20 +88,20 @@ struct TimeLimitEditView: View {
                         Text("Hour").tag(TimeLimitRule.Period.hour)
                         Text("Day").tag(TimeLimitRule.Period.day)
                     }
-                    NumberField(
+                    DurationRow(
                         title: "Allowed",
-                        value: $rule.minutes,
-                        range: 1...rule.period.maxMinutes,
-                        units: rule.period == .hour ? [.minutes] : [.minutes, .hours]
+                        minutes: $rule.minutes,
+                        range: 1...rule.period.maxMinutes
                     )
-                    NumberField(
+                    DurationRow(
                         title: "Warn when left",
-                        value: $rule.warnMinutes,
-                        range: 0...max(0, rule.minutes - 1)
+                        minutes: $rule.warnMinutes,
+                        range: 0...max(0, rule.minutes - 1),
+                        zeroLabel: "Off"
                     )
                 } else {
                     ValueRow(title: "Per", value: rule.period == .hour ? "Hour" : "Day")
-                    ValueRow(title: "Allowed", value: hoursOrMinutesLabel(rule.minutes))
+                    ValueRow(title: "Allowed", value: durationLabel(rule.minutes))
                     ValueRow(title: "Warn when left", value: durationOrOffLabel(rule.warnMinutes))
                 }
             } footer: {

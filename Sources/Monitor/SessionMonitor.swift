@@ -28,7 +28,7 @@ class SessionMonitor: DeviceActivityMonitor {
                 Notifier.post(
                     kind: AppGroup.breakStartNotificationId,
                     title: "Break time",
-                    body: "\(pluralItems(rule.itemCount)) unlocked for \(pluralMinutes(rule.minutes)) of use, no selfie needed."
+                    body: "\(pluralItems(rule.itemCount)) unlocked for \(durationLabel(rule.minutes)) of use, no selfie needed."
                 )
             }
         }
@@ -49,7 +49,7 @@ class SessionMonitor: DeviceActivityMonitor {
                     Notifier.post(
                         kind: AppGroup.limitWarningNotificationId,
                         title: "Time limit almost up",
-                        body: "You have \(pluralMinutes(rule.warnMinutes)) left of \(pluralMinutes(rule.minutes)) per \(rule.period.label)."
+                        body: "You have \(durationLabel(rule.warnMinutes)) left of \(durationLabel(rule.minutes)) per \(rule.period.label)."
                     )
                 }
             default:
@@ -71,7 +71,7 @@ class SessionMonitor: DeviceActivityMonitor {
             Notifier.post(
                 kind: AppGroup.sessionWarningNotificationId,
                 title: "Session ending soon",
-                body: "You have \(pluralMinutes(warn)) left on this unlock."
+                body: "You have \(durationLabel(warn)) left on this unlock."
             )
         case AppGroup.usageEventName:
             SessionManager.shared.endSession(id: id)

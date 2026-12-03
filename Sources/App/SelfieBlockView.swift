@@ -20,7 +20,7 @@ struct SelfieBlockView: View {
                         HStack {
                             Label(pluralItems(rule.itemCount), systemImage: "person.2.fill")
                             Spacer()
-                            Text("\(rule.durationMinutes) min")
+                            Text(durationLabel(rule.durationMinutes))
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -103,31 +103,33 @@ struct SelfieRuleEditView: View {
 
             Section {
                 if editing {
-                    NumberField(
+                    DurationRow(
                         title: "Unlock duration",
-                        value: $rule.durationMinutes,
-                        range: 1...SettingLimits.maxDayMinutes,
-                        units: [.minutes, .hours]
+                        minutes: $rule.durationMinutes,
+                        range: 1...SettingLimits.maxDayMinutes
                     )
-                    NumberField(
+                    DurationRow(
                         title: "Cooldown",
-                        value: $rule.cooldownMinutes,
+                        minutes: $rule.cooldownMinutes,
                         range: 0...SettingLimits.maxWaitMinutes,
-                        units: [.minutes, .hours, .days]
+                        showsDays: true,
+                        zeroLabel: "Off"
                     )
-                    NumberField(
+                    CountRow(
                         title: "Daily cap",
                         value: $rule.dailyCap,
                         range: 0...SettingLimits.maxCount,
-                        units: [.init(label: "sessions", factor: 1)]
+                        unit: "sessions",
+                        zeroLabel: "Off"
                     )
-                    NumberField(
+                    DurationRow(
                         title: "Warn when left",
-                        value: $rule.warnMinutes,
-                        range: 0...max(0, rule.durationMinutes - 1)
+                        minutes: $rule.warnMinutes,
+                        range: 0...max(0, rule.durationMinutes - 1),
+                        zeroLabel: "Off"
                     )
                 } else {
-                    ValueRow(title: "Unlock duration", value: hoursOrMinutesLabel(rule.durationMinutes))
+                    ValueRow(title: "Unlock duration", value: durationLabel(rule.durationMinutes))
                     ValueRow(title: "Cooldown", value: durationOrOffLabel(rule.cooldownMinutes))
                     ValueRow(title: "Daily cap", value: rule.dailyCap == 0 ? "Off" : "\(rule.dailyCap) sessions")
                     ValueRow(title: "Warn when left", value: durationOrOffLabel(rule.warnMinutes))

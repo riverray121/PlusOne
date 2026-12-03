@@ -57,7 +57,7 @@ struct HomeView: View {
 
             ForEach(appState.activeSessions, id: \.id) { session in
                 Label(
-                    "Unlocked \(session.target.displayNoun): \(session.usageMinutes) min of usage",
+                    "Unlocked \(session.target.displayNoun): \(durationLabel(session.usageMinutes)) of usage",
                     systemImage: "lock.open.fill"
                 )
                 .foregroundStyle(.orange)
@@ -65,7 +65,7 @@ struct HomeView: View {
 
             ForEach(BreakManager.shared.activeRules) { rule in
                 Label(
-                    "Break open: \(pluralMinutes(rule.minutes)) of usage",
+                    "Break open: \(durationLabel(rule.minutes)) of usage",
                     systemImage: "cup.and.saucer.fill"
                 )
                 .foregroundStyle(.orange)

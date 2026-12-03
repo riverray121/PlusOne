@@ -18,7 +18,7 @@ class ShieldConfigurationProvider: ShieldConfigurationDataSource {
             icon: Self.icon("person.2.fill"),
             title: .init(text: "Blocked by PlusOne", color: .white),
             subtitle: .init(
-                text: "Take a selfie with someone to unlock \(pluralMinutes(minutes)).",
+                text: "Take a selfie with someone to unlock \(durationLabel(minutes)).",
                 color: UIColor.white.withAlphaComponent(0.8)
             ),
             // iOS 27 sizes the button to its label and wraps longer text
@@ -54,7 +54,7 @@ class ShieldConfigurationProvider: ShieldConfigurationDataSource {
         noUnlock(
             icon: "hourglass",
             title: "Out of time",
-            subtitle: "You've used your \(pluralMinutes(rule.minutes)) this \(rule.period.label). Back \(resetText(for: rule))."
+            subtitle: "You've used your \(durationLabel(rule.minutes)) this \(rule.period.label). Back \(resetText(for: rule))."
         )
     }
 

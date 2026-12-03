@@ -291,23 +291,23 @@ struct ProtectionGate {
         case .removeHardItems(let removed):
             return "Remove \(pluralItems(removed.itemCount)) from hard blocks"
         case .setDuration(let minutes):
-            return "Unlock duration to \(minutes) min"
+            return "Unlock duration to \(durationLabel(minutes))"
         case .setCooldown(let minutes):
-            return minutes == 0 ? "Turn cooldown off" : "Cooldown to \(minutes) min"
+            return minutes == 0 ? "Turn cooldown off" : "Cooldown to \(durationLabel(minutes))"
         case .setDailyCap(let cap):
             return cap == 0 ? "Turn daily cap off" : "Daily cap to \(cap) sessions"
         case .setAdultFilter:
             return "Turn adult website filter off"
         case .upsertSelfieRule(let rule):
-            return "Selfie-unlock block: \(pluralItems(rule.itemCount)), \(rule.durationMinutes) min per pass"
+            return "Selfie-unlock block: \(pluralItems(rule.itemCount)), \(durationLabel(rule.durationMinutes)) per pass"
         case .deleteSelfieRule:
             return "Delete a selfie-unlock block"
         case .upsertTimeLimitRule(let rule):
-            return "Time limit to \(rule.minutes) min / \(rule.period.label)"
+            return "Time limit to \(durationLabel(rule.minutes)) per \(rule.period.label)"
         case .deleteTimeLimitRule:
             return "Delete a time limit"
         case .upsertBreakRule(let rule):
-            return "Scheduled break: \(pluralMinutes(rule.minutes)) at \(rule.timeLabel)"
+            return "Scheduled break: \(durationLabel(rule.minutes)) at \(rule.timeLabel)"
         case .deleteBreakRule:
             return "Delete a scheduled break"
         case .setDelay(let minutes):

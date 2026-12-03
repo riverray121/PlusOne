@@ -19,7 +19,6 @@ private struct RuleEditorChrome: ViewModifier {
     func body(content: Content) -> some View {
         content
             .navigationBarBackButtonHidden(editing)
-            .numberPadDoneButton()
             .toolbar {
                 if editing {
                     ToolbarItem(placement: .cancellationAction) {
