@@ -102,11 +102,40 @@ struct BreakManager {
     // or re-armed mid-window would open with part of its minutes spent.
     private func events(for rule: BreakRule) -> [DeviceActivityEvent.Name: DeviceActivityEvent] {
         var events = [Self.spentEvent: usageEvent(rule, minutes: rule.minutes)]
-        let step = max(1, Int((Double(rule.minutes) / Double(Self.maxTicks)).rounded(.up)))
+        let step = Self.tickStep(forBudget: rule.minutes)
         for minutes in stride(from: step, to: rule.minutes, by: step) {
             events[.init("\(Self.tickPrefix)\(minutes)")] = usageEvent(rule, minutes: minutes)
         }
         return events
+    }
+
+    static func tickStep(forBudget minutes: Int) -> Int {
+        max(1, Int((Double(minutes) / Double(maxTicks)).rounded(.up)))
+    }
+
+    static func isTick(_ event: DeviceActivityEvent.Name) -> Bool {
+        event.rawValue.hasPrefix(tickPrefix)
+    }
+
+    func recordTick(_ id: UUID, now: Date = Date()) {
+        var ticks = store.breakFirstTicks
+        guard ticks[id.uuidString] == nil else { return }
+        ticks[id.uuidString] = now
+        store.breakFirstTicks = ticks
+    }
+
+    // Whether a budget-spent callback is backed by real use. DeviceActivity
+    // sometimes reports a threshold with little or no matching use (Screen
+    // Time itself showing a fraction of the budget). Use cannot accrue faster
+    // than the clock, so a genuine spend arrives at least the budget, less
+    // the first tick, after the first tick; a spurious one arrives alone or
+    // with every tick at once. The 0.9 factor absorbs callback latency.
+    func spendIsGenuine(_ id: UUID, now: Date = Date()) -> Bool {
+        guard let rule = rule(withId: id) else { return true }
+        let step = Self.tickStep(forBudget: rule.minutes)
+        guard rule.minutes > step else { return true }
+        guard let first = store.breakFirstTicks[id.uuidString] else { return false }
+        return now.timeIntervalSince(first) >= Double((rule.minutes - step) * 60) * 0.9
     }
 
     private func usageEvent(_ rule: BreakRule, minutes: Int) -> DeviceActivityEvent {
@@ -163,6 +192,9 @@ struct BreakManager {
         var opened = store.openedBreakWindows
         opened[id.uuidString] = start ?? now
         store.openedBreakWindows = opened
+        var ticks = store.breakFirstTicks
+        ticks.removeValue(forKey: id.uuidString)
+        store.breakFirstTicks = ticks
     }
 
     func clearActive(_ id: UUID) {

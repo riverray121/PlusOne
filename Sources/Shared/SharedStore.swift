@@ -27,6 +27,7 @@ struct SharedStore {
         static let activeBreaks = "activeBreaks"
         static let openedBreakWindows = "openedBreakWindows"
         static let armedBreaks = "armedBreaks"
+        static let breakFirstTicks = "breakFirstTicks"
         static let delayMinutes = "delayMinutes"
         static let pendingChanges = "pendingChanges"
         static let deletePrevention = "deletePrevention"
@@ -231,6 +232,12 @@ struct SharedStore {
     var openedBreakWindows: [String: Date] {
         get { decoded(Key.openedBreakWindows) ?? [:] }
         nonmutating set { encode(newValue, forKey: Key.openedBreakWindows) }
+    }
+
+    // When each open break's first progress event fired, keyed by rule id.
+    var breakFirstTicks: [String: Date] {
+        get { decoded(Key.breakFirstTicks) ?? [:] }
+        nonmutating set { encode(newValue, forKey: Key.breakFirstTicks) }
     }
 
     var armedBreaks: ArmedBreaks? {
