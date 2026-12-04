@@ -41,6 +41,7 @@ struct CaptureView: View {
         }
         .onAppear {
             let gate = SessionManager.shared.gateCheck(for: target)
+            DiagLog.log("capture: opened for \(target.displayNoun), gate=\(gate)")
             guard gate == .allowed else {
                 phase = .refused(gate)
                 return
@@ -48,7 +49,10 @@ struct CaptureView: View {
             faceCheck.savesPhoto = SharedStore.shared.saveSelfiesEnabled
             faceCheck.start()
         }
-        .onDisappear { faceCheck.stop() }
+        .onDisappear {
+            DiagLog.log("capture: closed")
+            faceCheck.stop()
+        }
         .onChange(of: faceCheck.passed) { passed in
             if passed { grant() }
         }
@@ -203,11 +207,13 @@ struct CaptureView: View {
         Task.detached(priority: .userInitiated) {
             do {
                 try SessionManager.shared.startSession(for: target)
+                DiagLog.log("capture: unlock granted")
                 await MainActor.run {
                     appState.refresh()
                     phase = .granted
                 }
             } catch {
+                DiagLog.log("capture: unlock grant failed: \(error)")
                 await MainActor.run { grantError = true }
             }
         }

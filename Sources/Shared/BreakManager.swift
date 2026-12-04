@@ -91,29 +91,41 @@ struct BreakManager {
         )
     }
 
-    // The budget counts only usage after monitoring starts. The default
+    // Progress events at each `tickMinutes` of use before the budget, which
+    // the monitor only logs. They show when iOS counts usage against a
+    // break, which the budget event alone cannot.
+    static let tickPrefix = "breakTick-"
+    private static let maxTicks = 30
+
+    // Every event counts only usage after monitoring starts. The default
     // event also counts earlier usage in the same window, so a break armed
     // or re-armed mid-window would open with part of its minutes spent.
     private func events(for rule: BreakRule) -> [DeviceActivityEvent.Name: DeviceActivityEvent] {
-        let threshold = DateComponents(minute: rule.minutes)
-        let event: DeviceActivityEvent
+        var events = [Self.spentEvent: usageEvent(rule, minutes: rule.minutes)]
+        let step = max(1, Int((Double(rule.minutes) / Double(Self.maxTicks)).rounded(.up)))
+        for minutes in stride(from: step, to: rule.minutes, by: step) {
+            events[.init("\(Self.tickPrefix)\(minutes)")] = usageEvent(rule, minutes: minutes)
+        }
+        return events
+    }
+
+    private func usageEvent(_ rule: BreakRule, minutes: Int) -> DeviceActivityEvent {
+        let threshold = DateComponents(minute: minutes)
         if #available(iOS 17.4, *) {
-            event = DeviceActivityEvent(
+            return DeviceActivityEvent(
                 applications: rule.selection.applicationTokens,
                 categories: rule.selection.categoryTokens,
                 webDomains: rule.selection.webDomainTokens,
                 threshold: threshold,
                 includesPastActivity: false
             )
-        } else {
-            event = DeviceActivityEvent(
-                applications: rule.selection.applicationTokens,
-                categories: rule.selection.categoryTokens,
-                webDomains: rule.selection.webDomainTokens,
-                threshold: threshold
-            )
         }
-        return [Self.spentEvent: event]
+        return DeviceActivityEvent(
+            applications: rule.selection.applicationTokens,
+            categories: rule.selection.categoryTokens,
+            webDomains: rule.selection.webDomainTokens,
+            threshold: threshold
+        )
     }
 
     // MARK: Window state

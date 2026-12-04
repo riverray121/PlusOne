@@ -80,6 +80,7 @@ struct ShieldController {
         // The web filter serves ONLY the adult toggle. Any filter policy on
         // iOS implies adult filtering (there is no pure blocklist mode), so
         // custom hard blocks go through shields above, never through here.
+        DiagLog.logNow("shields applied: apps=\(apps.count) websites=\(domains.count) categories=\(categories.count) unlocked=\(excluded.count) openBreaks=\(BreakManager.shared.activeRules.map { $0.id.uuidString.prefix(8) }) spentLimits=\(TimeLimitManager.shared.exhaustedRules.count)")
         store.webContent.blockedByFilter = SharedStore.shared.adultFilterEnabled
             ? .auto([], except: [])
             : WebContentSettings.FilterPolicy.none

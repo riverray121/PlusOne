@@ -38,6 +38,7 @@ struct SharedStore {
         static let sessionsDay = "sessionsDay"
         static let sessionEnds = "sessionEnds"
         static let monitorLog = "monitorLog"
+        static let lastUnlockRequestAt = "lastUnlockRequestAt"
     }
 
     // Codable values are stored as JSON. A missing or unreadable value reads
@@ -207,6 +208,7 @@ struct SharedStore {
             log.removeFirst(log.count - Self.monitorLogCap)
         }
         monitorLog = log
+        DiagLog.logNow("monitor: \(line)")
     }
 
     // MARK: Scheduled breaks
@@ -242,6 +244,13 @@ struct SharedStore {
     var pendingUnlock: UnlockTarget? {
         get { decoded(Key.pendingUnlock) }
         nonmutating set { encode(newValue, forKey: Key.pendingUnlock) }
+    }
+
+    // When the shield action last recorded an unlock request, for ignoring
+    // repeat taps.
+    var lastUnlockRequestAt: Date? {
+        get { decoded(Key.lastUnlockRequestAt) }
+        nonmutating set { encode(newValue, forKey: Key.lastUnlockRequestAt) }
     }
 
     // Concurrent sessions: one per unlocked item, each with its own timer.

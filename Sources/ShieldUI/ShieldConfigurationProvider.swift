@@ -101,22 +101,26 @@ class ShieldConfigurationProvider: ShieldConfigurationDataSource {
     }
 
     override func configuration(shielding application: Application) -> ShieldConfiguration {
-        lockedConfiguration(application.token) ?? unlockable(minutes: unlockMinutes(application.token))
+        let locked = lockedConfiguration(application.token)
+        DiagLog.logNow("shield shown: app \(application.bundleIdentifier ?? "unknown"), locked=\(locked != nil)")
+        return locked ?? unlockable(minutes: unlockMinutes(application.token))
     }
 
     override func configuration(shielding application: Application, in category: ActivityCategory) -> ShieldConfiguration {
-        lockedConfiguration(application.token)
-            ?? lockedConfiguration(category.token)
-            ?? unlockable(minutes: unlockMinutes(application.token))
+        let locked = lockedConfiguration(application.token) ?? lockedConfiguration(category.token)
+        DiagLog.logNow("shield shown: app \(application.bundleIdentifier ?? "unknown") by category, locked=\(locked != nil)")
+        return locked ?? unlockable(minutes: unlockMinutes(application.token))
     }
 
     override func configuration(shielding webDomain: WebDomain) -> ShieldConfiguration {
-        lockedConfiguration(webDomain.token) ?? unlockable(minutes: unlockMinutes(webDomain.token))
+        let locked = lockedConfiguration(webDomain.token)
+        DiagLog.logNow("shield shown: website \(webDomain.domain ?? "unknown"), locked=\(locked != nil)")
+        return locked ?? unlockable(minutes: unlockMinutes(webDomain.token))
     }
 
     override func configuration(shielding webDomain: WebDomain, in category: ActivityCategory) -> ShieldConfiguration {
-        lockedConfiguration(webDomain.token)
-            ?? lockedConfiguration(category.token)
-            ?? unlockable(minutes: unlockMinutes(webDomain.token))
+        let locked = lockedConfiguration(webDomain.token) ?? lockedConfiguration(category.token)
+        DiagLog.logNow("shield shown: website \(webDomain.domain ?? "unknown") by category, locked=\(locked != nil)")
+        return locked ?? unlockable(minutes: unlockMinutes(webDomain.token))
     }
 }

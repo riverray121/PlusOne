@@ -107,6 +107,7 @@ struct SessionManager {
             )
         }
         try center.startMonitoring(activity(for: id), during: schedule, events: events)
+        DiagLog.logNow("session \(id.prefix(8)) started for \(target.displayNoun), \(minutes) min")
 
         var sessions = store.activeSessions
         sessions.append(UnlockSession(
@@ -133,6 +134,7 @@ struct SessionManager {
     func endSession(id: String, now: Date = Date()) {
         var sessions = store.activeSessions
         guard let session = sessions.first(where: { $0.id == id }) else { return }
+        DiagLog.logNow("session \(id.prefix(8)) ended")
         center.stopMonitoring([activity(for: id)])
         sessions.removeAll { $0.id == id }
         store.activeSessions = sessions

@@ -84,7 +84,11 @@ final class FaceCheck: NSObject, ObservableObject {
     private var photoPending = false
     private var stopAfterPhoto = false
     private var synchronizer: AVCaptureDataOutputSynchronizer?
-    private let processingQueue = DispatchQueue(label: "com.riverray.plusone.facecheck")
+    // Shared by every FaceCheck, so one unlock screen's session stop always
+    // finishes before the next screen's session starts. Two capture
+    // sessions contending for the TrueDepth camera can wedge it.
+    private static let captureQueue = DispatchQueue(label: "com.riverray.plusone.facecheck")
+    private let processingQueue = FaceCheck.captureQueue
     private var isProcessing = false
     // Qualifying time banked so far, and when the last qualifying frame
     // arrived. Only time between two qualifying frames is banked, so a gap
@@ -106,6 +110,9 @@ final class FaceCheck: NSObject, ObservableObject {
     // while none has. Owned by processingQueue, as is depthStalledReported.
     private var lastDepthFrame: Date?
     private var depthStalledReported = false
+    // Face readings are logged at most once a second. Owned by
+    // processingQueue.
+    private var lastFaceLog = Date.distantPast
 
     // Video arriving without depth. Every such frame is skipped, so without
     // this the count would sit frozen at its last value.
@@ -116,6 +123,7 @@ final class FaceCheck: NSObject, ObservableObject {
         }
         guard !depthStalledReported, now.timeIntervalSince(last) > Self.depthStallTimeout else { return }
         depthStalledReported = true
+        DiagLog.log("camera: depth stalled, no depth for \(Int(now.timeIntervalSince(last))) s")
         heldDuration = 0
         lastQualifyingFrame = nil
         previousTracks = []
@@ -203,19 +211,23 @@ final class FaceCheck: NSObject, ObservableObject {
     }
 
     func start() {
+        DiagLog.log("camera: start requested")
         processingQueue.async { [self] in
             configureIfNeeded()
             if !session.isRunning { session.startRunning() }
+            DiagLog.log("camera: running=\(session.isRunning) depth=\(synchronizer != nil)")
         }
     }
 
     func stop() {
+        DiagLog.log("camera: stop requested")
         processingQueue.async { [self] in
             if photoPending {
                 stopAfterPhoto = true
             } else if session.isRunning {
                 session.stopRunning()
             }
+            DiagLog.log("camera: stopped=\(!session.isRunning)")
         }
     }
 
@@ -321,6 +333,7 @@ final class FaceCheck: NSObject, ObservableObject {
         let passed = heldDuration >= Self.holdDuration
         if passed && !hasPassed {
             hasPassed = true
+            DiagLog.log("camera: face check passed")
             capturePhotoIfEnabled()
         }
 
@@ -368,6 +381,7 @@ final class FaceCheck: NSObject, ObservableObject {
         var qualifying = 0
         var liveInRange = 0
         var tracks: [Track] = []
+        var faceSummary: [String] = []
         #if DEBUG
         var debugFaces: [String] = []
         #endif
@@ -400,6 +414,10 @@ final class FaceCheck: NSObject, ObservableObject {
 
             if still && (live || distant) { qualifying += 1 }
             if still && live && !distant { liveInRange += 1 }
+            faceSummary.append(String(format: "%@ ext %.2f res %.1f bump %.1f %@",
+                                      !still ? "MOVE" : live ? "PASS" : distant ? "FAR" : "FAIL",
+                                      extent, metrics.residual * 1000, metrics.bump * 1000,
+                                      metrics.distance.map { String(format: "%.2fm", $0) } ?? "nodepth"))
             #if DEBUG
             debugFaces.append(String(format: "%@ ext %.2f res %.1fmm bump %.1fmm %@",
                                      !still ? "MOVE" : live ? "PASS" : distant ? "FAR" : "FAIL",
@@ -408,6 +426,10 @@ final class FaceCheck: NSObject, ObservableObject {
             #endif
         }
         previousTracks = tracks
+        if now.timeIntervalSince(lastFaceLog) >= 1 {
+            lastFaceLog = now
+            DiagLog.log("faces: counted=\(liveInRange > 0 ? qualifying : 0) [\(faceSummary.joined(separator: "; "))]")
+        }
         // Distant faces only count alongside a face the depth check verified,
         // so a photo held out of depth range cannot stand in for everyone.
         updateHold(validCount: liveInRange > 0 ? qualifying : 0)
@@ -647,6 +669,7 @@ extension FaceCheck: AVCaptureDataOutputSynchronizerDelegate {
             return
         }
         if lastDepthFrame == nil || depthStalledReported {
+            if depthStalledReported { DiagLog.log("camera: depth resumed") }
             depthStalledReported = false
             DispatchQueue.main.async { self.depthStalled = false }
         }
