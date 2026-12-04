@@ -249,7 +249,10 @@ struct BreakManager {
     // Lapsed entries are filtered here as well, so a missed end callback
     // cannot hold a shield open past the next refresh.
     var activeRules: [BreakRule] {
-        let now = Date()
+        activeRules(now: Date())
+    }
+
+    func activeRules(now: Date) -> [BreakRule] {
         let ids = Set(
             store.activeBreaks
                 .filter { $0.value > now }

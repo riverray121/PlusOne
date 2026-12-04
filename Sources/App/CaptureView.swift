@@ -81,11 +81,11 @@ struct CaptureView: View {
 
             VStack(spacing: 8) {
                 Label(
-                    "\(faceCheck.validFaceCount) of \(FaceCheck.requiredFaces) people in frame",
-                    systemImage: faceCheck.validFaceCount >= FaceCheck.requiredFaces ? "person.2.fill" : "person.2"
+                    "\(faceCheck.validFaceCount) of \(FaceDecision.requiredFaces) people in frame",
+                    systemImage: faceCheck.validFaceCount >= FaceDecision.requiredFaces ? "person.2.fill" : "person.2"
                 )
                 .font(.headline)
-                .foregroundStyle(faceCheck.validFaceCount >= FaceCheck.requiredFaces ? .green : .primary)
+                .foregroundStyle(faceCheck.validFaceCount >= FaceDecision.requiredFaces ? .green : .primary)
 
                 ProgressView(value: faceCheck.progress)
                     .tint(.green)

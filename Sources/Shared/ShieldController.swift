@@ -12,14 +12,77 @@ struct ShieldController {
     // Shields every selfie rule's selection, minus excluded (unlocked) items.
     // Category-shielded items are excluded via the policy's `except` sets.
     func applyShields(excluding excluded: [UnlockTarget] = []) {
-        let hard = SharedStore.shared.hardSelection
+        let plan = ShieldPlan.make(
+            selfieRules: SharedStore.shared.selfieRules,
+            hardSelection: SharedStore.shared.hardSelection,
+            spentLimits: TimeLimitManager.shared.exhaustedRules,
+            openBreaks: BreakManager.shared.activeRules,
+            excluded: excluded
+        )
+        let apps = plan.apps
+        let domains = plan.domains
+        let categories = plan.categories
+        let exceptApps = plan.exceptApps
+        let exceptDomains = plan.exceptDomains
 
+        store.shield.applications = apps.isEmpty ? nil : apps
+        store.shield.webDomains = domains.isEmpty ? nil : domains
+        store.shield.applicationCategories = categories.isEmpty
+            ? nil
+            : .specific(categories, except: exceptApps)
+        store.shield.webDomainCategories = categories.isEmpty
+            ? nil
+            : .specific(categories, except: exceptDomains)
+        DiagLog.logNow("shields applied: apps=\(apps.count) websites=\(domains.count) categories=\(categories.count) unlocked=\(excluded.count) openBreaks=\(BreakManager.shared.activeRules.map { $0.id.uuidString.prefix(8) }) spentLimits=\(TimeLimitManager.shared.exhaustedRules.count)")
+        // The web filter serves ONLY the adult toggle. Any filter policy on
+        // iOS implies adult filtering (there is no pure blocklist mode), so
+        // custom hard blocks go through shields above, never through here.
+        store.webContent.blockedByFilter = SharedStore.shared.adultFilterEnabled
+            ? .auto([], except: [])
+            : WebContentSettings.FilterPolicy.none
+    }
+
+    // The OS app-removal restriction, device-wide by design. Independent of
+    // shields: clearShields leaves it alone. Releasing it clears the value to
+    // nil so the store stops asserting a removal policy at all.
+    func setDenyAppRemoval(_ deny: Bool) {
+        store.application.denyAppRemoval = deny ? true : nil
+    }
+
+    // Removes all shields (protection toggled off).
+    func clearShields() {
+        store.shield.applications = nil
+        store.shield.webDomains = nil
+        store.shield.applicationCategories = nil
+        store.shield.webDomainCategories = nil
+        store.webContent.blockedByFilter = WebContentSettings.FilterPolicy.none
+    }
+}
+
+// What should be shielded, computed from the rules alone so it can be
+// checked without Screen Time. Shield order: selfie rules minus unlocked
+// items, then hard blocks and spent limits that no session can lift, then
+// open breaks, which lift everything in them.
+struct ShieldPlan: Equatable {
+    var apps: Set<ApplicationToken>
+    var domains: Set<WebDomainToken>
+    var categories: Set<ActivityCategoryToken>
+    var exceptApps: Set<ApplicationToken>
+    var exceptDomains: Set<WebDomainToken>
+
+    static func make(
+        selfieRules: [SelfieRule],
+        hardSelection hard: FamilyActivitySelection,
+        spentLimits: [TimeLimitRule],
+        openBreaks: [BreakRule],
+        excluded: [UnlockTarget]
+    ) -> ShieldPlan {
         var apps: Set<ApplicationToken> = []
         var domains: Set<WebDomainToken> = []
         var categories: Set<ActivityCategoryToken> = []
         var exceptApps: Set<ApplicationToken> = []
         var exceptDomains: Set<WebDomainToken> = []
-        for rule in SharedStore.shared.selfieRules {
+        for rule in selfieRules {
             apps.formUnion(rule.selection.applicationTokens)
             domains.formUnion(rule.selection.webDomainTokens)
             categories.formUnion(rule.selection.categoryTokens)
@@ -48,7 +111,7 @@ struct ShieldController {
 
         // Spent time-limit rules shield the same way until their period
         // resets: no session can unshield them either.
-        for rule in TimeLimitManager.shared.exhaustedRules {
+        for rule in spentLimits {
             apps.formUnion(rule.selection.applicationTokens)
             domains.formUnion(rule.selection.webDomainTokens)
             categories.formUnion(rule.selection.categoryTokens)
@@ -59,9 +122,9 @@ struct ShieldController {
         // An open scheduled break subtracts last: it opens its items
         // regardless of any other block, hard blocks and spent limits
         // included.
-        for rule in BreakManager.shared.activeRules {
+        for rule in openBreaks {
             let breakDomains = rule.selection.webDomainTokens
-                .union(companionDomains(of: rule.selection.applicationTokens))
+                .union(companionDomains(of: rule.selection.applicationTokens, in: selfieRules))
             apps.subtract(rule.selection.applicationTokens)
             domains.subtract(breakDomains)
             categories.subtract(rule.selection.categoryTokens)
@@ -69,21 +132,7 @@ struct ShieldController {
             exceptDomains.formUnion(breakDomains)
         }
 
-        store.shield.applications = apps.isEmpty ? nil : apps
-        store.shield.webDomains = domains.isEmpty ? nil : domains
-        store.shield.applicationCategories = categories.isEmpty
-            ? nil
-            : .specific(categories, except: exceptApps)
-        store.shield.webDomainCategories = categories.isEmpty
-            ? nil
-            : .specific(categories, except: exceptDomains)
-        // The web filter serves ONLY the adult toggle. Any filter policy on
-        // iOS implies adult filtering (there is no pure blocklist mode), so
-        // custom hard blocks go through shields above, never through here.
-        DiagLog.logNow("shields applied: apps=\(apps.count) websites=\(domains.count) categories=\(categories.count) unlocked=\(excluded.count) openBreaks=\(BreakManager.shared.activeRules.map { $0.id.uuidString.prefix(8) }) spentLimits=\(TimeLimitManager.shared.exhaustedRules.count)")
-        store.webContent.blockedByFilter = SharedStore.shared.adultFilterEnabled
-            ? .auto([], except: [])
-            : WebContentSettings.FilterPolicy.none
+        return ShieldPlan(apps: apps, domains: domains, categories: categories, exceptApps: exceptApps, exceptDomains: exceptDomains)
     }
 
     // Web domains that share a selfie rule with any of `apps`. iOS shields
@@ -91,28 +140,12 @@ struct ShieldController {
     // system "Restricted" screen, so opening the app alone leaves it
     // blocked. Tokens are opaque and cannot be matched to apps directly; a
     // shared rule is the link the user drew between them.
-    private func companionDomains(of apps: Set<ApplicationToken>) -> Set<WebDomainToken> {
+    private static func companionDomains(of apps: Set<ApplicationToken>, in selfieRules: [SelfieRule]) -> Set<WebDomainToken> {
         guard !apps.isEmpty else { return [] }
         return Set(
-            SharedStore.shared.selfieRules
+            selfieRules
                 .filter { !$0.selection.applicationTokens.isDisjoint(with: apps) }
                 .flatMap(\.selection.webDomainTokens)
         )
-    }
-
-    // The OS app-removal restriction, device-wide by design. Independent of
-    // shields: clearShields leaves it alone. Releasing it clears the value to
-    // nil so the store stops asserting a removal policy at all.
-    func setDenyAppRemoval(_ deny: Bool) {
-        store.application.denyAppRemoval = deny ? true : nil
-    }
-
-    // Removes all shields (protection toggled off).
-    func clearShields() {
-        store.shield.applications = nil
-        store.shield.webDomains = nil
-        store.shield.applicationCategories = nil
-        store.shield.webDomainCategories = nil
-        store.webContent.blockedByFilter = WebContentSettings.FilterPolicy.none
     }
 }

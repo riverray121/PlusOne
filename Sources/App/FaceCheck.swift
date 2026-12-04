@@ -2,11 +2,8 @@ import AVFoundation
 import UIKit
 import Vision
 
-// Live two-face verification. Pass requires `requiredFaces` faces held for
-// `holdDuration` of continuous video. On TrueDepth hardware each face within
-// depth range must also deviate from a flat plane, which rejects faces shown
-// on photos and screens; faces beyond that range (a person standing back)
-// count without it, as long as one face in range passes. Frames never leave the
+// Live two-face verification: runs the camera and feeds each frame's faces
+// to FaceDecision, which owns the pass rules. Frames never leave the
 // capture pipeline; with `savesPhoto` on, the pass also triggers one
 // full-resolution still, published as `capturedPhoto` for the owner to store.
 //
@@ -20,41 +17,6 @@ import Vision
 // depth map is aligned to because both connections share one rotation.
 // 2D path (no TrueDepth: Macs, older devices): Vision detection only.
 final class FaceCheck: NSObject, ObservableObject {
-    static let requiredFaces = 2
-    // Normalized face extent below which a detection is ignored. Low enough
-    // for a person a few meters behind the phone's owner.
-    static let minFaceExtent: CGFloat = 0.05
-    static let holdDuration: TimeInterval = 1.5
-    // Longest gap in qualifying frames the hold survives. A blink, a blurred
-    // frame or a dropped buffer is shorter than this; losing a face for real
-    // is longer, and starts the hold over.
-    static let holdGrace: TimeInterval = 0.35
-    // Minimum deviation (meters) of a face region from its best-fit
-    // plane. A tilted screen has depth spread but is still planar; a real
-    // face has a nose. Screens and photos land near sensor noise.
-    static let minDepthResidual: Float = 0.004
-    // Minimum convexity (meters): how much closer the face's center sits than
-    // its periphery. Real noses bulge toward the camera; flat and waved
-    // screens don't, and curved photos rarely bulge in the right place.
-    static let minDepthBump: Float = 0.005
-    // Max frame-to-frame drift (normalized) for a face to count. Fast motion
-    // smears depth/video alignment into fake curvature; a smear needs speed,
-    // and speed means drift. Still-but-flat surfaces fail the metrics anyway,
-    // so this only has to catch a swing fast enough to smear a frame, not
-    // ordinary hand shake.
-    static let maxDrift: CGFloat = 0.08
-    // Distance (meters) past which a face is not held to the depth metrics.
-    // TrueDepth on an iPhone 18 Pro still resolves a nose at about 1.9 m;
-    // the margin keeps a person standing further back from depending on
-    // its noisiest readings. A face with too little depth to measure is
-    // treated as distant only when it is also small, so a large glossy
-    // screen that scatters the sensor still fails.
-    static let livenessRange: Float = 1.5
-    static let distantFaceExtent: CGFloat = 0.15
-    // How long a face keeps counting after its last depth pass. Depth on a
-    // moving or partly turned face flickers between pass and fail frame to
-    // frame; requiring every frame to pass makes a two-face hold rare.
-    static let livenessMemory: TimeInterval = 0.5
     // No depth frame for this long while video keeps arriving means the
     // depth camera has stopped; the check reports it instead of freezing.
     static let depthStallTimeout: TimeInterval = 2
@@ -90,22 +52,12 @@ final class FaceCheck: NSObject, ObservableObject {
     private static let captureQueue = DispatchQueue(label: "com.riverray.plusone.facecheck")
     private let processingQueue = FaceCheck.captureQueue
     private var isProcessing = false
-    // Qualifying time banked so far, and when the last qualifying frame
-    // arrived. Only time between two qualifying frames is banked, so a gap
-    // never counts toward the hold.
-    private var heldDuration: TimeInterval = 0
-    private var lastQualifyingFrame: Date?
     // processingQueue's copy of `passed`. The published property is written on
     // the main queue for the UI; frame callbacks read this one so no value
     // crosses threads unsynchronized.
     private var hasPassed = false
-    // Faces from the previous depth-path frame, for the drift gate and the
-    // liveness memory.
-    private struct Track {
-        var center: CGPoint
-        var lastLive: Date?
-    }
-    private var previousTracks: [Track] = []
+    // Pass rules and their state. Owned by processingQueue.
+    private var decision = FaceDecision()
     // Last synchronized frame that carried depth, or the first video frame
     // while none has. Owned by processingQueue, as is depthStalledReported.
     private var lastDepthFrame: Date?
@@ -124,9 +76,7 @@ final class FaceCheck: NSObject, ObservableObject {
         guard !depthStalledReported, now.timeIntervalSince(last) > Self.depthStallTimeout else { return }
         depthStalledReported = true
         DiagLog.log("camera: depth stalled, no depth for \(Int(now.timeIntervalSince(last))) s")
-        heldDuration = 0
-        lastQualifyingFrame = nil
-        previousTracks = []
+        decision.reset()
         DispatchQueue.main.async {
             self.depthStalled = true
             self.validFaceCount = 0
@@ -310,37 +260,18 @@ final class FaceCheck: NSObject, ObservableObject {
         }
     }
 
-    // MARK: Shared pass/hold logic
+    // MARK: Result publishing
 
-    // validCount is the number of qualifying faces this frame. The hold banks
-    // qualifying time rather than measuring elapsed time since it began, so a
-    // gap shorter than `holdGrace` pauses it and anything longer clears it.
-    // Resetting on the first imperfect frame would make a blink cost the whole
-    // hold and force both people to hold unnaturally still.
-    private func updateHold(validCount: Int) {
-        let qualifies = validCount >= Self.requiredFaces
-        let now = Date()
-        if qualifies {
-            if let gap = lastQualifyingFrame.map({ now.timeIntervalSince($0) }) {
-                heldDuration = gap <= Self.holdGrace ? heldDuration + gap : 0
-            }
-            lastQualifyingFrame = now
-        } else if let last = lastQualifyingFrame, now.timeIntervalSince(last) > Self.holdGrace {
-            heldDuration = 0
-            lastQualifyingFrame = nil
-        }
-        let progress = min(1, heldDuration / Self.holdDuration)
-        let passed = heldDuration >= Self.holdDuration
-        if passed && !hasPassed {
+    private func publish(_ result: FaceDecision.Result) {
+        if result.passed && !hasPassed {
             hasPassed = true
             DiagLog.log("camera: face check passed")
             capturePhotoIfEnabled()
         }
-
         DispatchQueue.main.async {
-            self.validFaceCount = validCount
-            self.progress = progress
-            if passed && !self.passed { self.passed = true }
+            self.validFaceCount = result.counted
+            self.progress = result.progress
+            if result.passed && !self.passed { self.passed = true }
         }
     }
 
@@ -378,63 +309,24 @@ final class FaceCheck: NSObject, ObservableObject {
         guard videoW > 0, videoH > 0 else { return }
 
         let now = Date()
-        var qualifying = 0
-        var liveInRange = 0
-        var tracks: [Track] = []
-        var faceSummary: [String] = []
-        #if DEBUG
-        var debugFaces: [String] = []
-        #endif
-        for norm in Self.faceRects(faces: faces, videoBuffer: videoBuffer, videoOutput: videoOutput) {
-            // The buffer is landscape while the phone is portrait, so face
-            // height can land on either axis; use the larger extent.
-            let extent = max(norm.width, norm.height)
-            guard extent >= Self.minFaceExtent else {
-                #if DEBUG
-                debugFaces.append(String(format: "SMALL ext %.2f", extent))
-                #endif
-                continue
-            }
-
-            let metrics = Self.depthMetrics(in: norm, depth: depth)
-            let solid = metrics.residual >= Self.minDepthResidual && metrics.bump >= Self.minDepthBump
-            let distant = metrics.distance.map { $0 > Self.livenessRange } ?? (extent < Self.distantFaceExtent)
-
-            // Stability: the face must match one from the previous frame
-            // within the drift limit. First sighting doesn't count yet.
-            let center = CGPoint(x: norm.midX, y: norm.midY)
-            let gap = { (track: Track) in hypot(track.center.x - center.x, track.center.y - center.y) }
-            let match = previousTracks
-                .filter { gap($0) <= Self.maxDrift }
-                .min { gap($0) < gap($1) }
-            let still = match != nil
-            let lastLive = solid ? now : match?.lastLive
-            tracks.append(Track(center: center, lastLive: lastLive))
-            let live = lastLive.map { now.timeIntervalSince($0) <= Self.livenessMemory } ?? false
-
-            if still && (live || distant) { qualifying += 1 }
-            if still && live && !distant { liveInRange += 1 }
-            faceSummary.append(String(format: "%@ ext %.2f res %.1f bump %.1f %@",
-                                      !still ? "MOVE" : live ? "PASS" : distant ? "FAR" : "FAIL",
-                                      extent, metrics.residual * 1000, metrics.bump * 1000,
-                                      metrics.distance.map { String(format: "%.2fm", $0) } ?? "nodepth"))
-            #if DEBUG
-            debugFaces.append(String(format: "%@ ext %.2f res %.1fmm bump %.1fmm %@",
-                                     !still ? "MOVE" : live ? "PASS" : distant ? "FAR" : "FAIL",
-                                     extent, metrics.residual * 1000, metrics.bump * 1000,
-                                     metrics.distance.map { String(format: "%.2fm", $0) } ?? "no depth"))
-            #endif
+        let readings = Self.faceRects(faces: faces, videoBuffer: videoBuffer, videoOutput: videoOutput).map { rect in
+            FaceReading(rect: rect, depth: DepthMetrics.measure(in: rect, depth: depth))
         }
-        previousTracks = tracks
+        let result = decision.evaluate(readings, at: now)
+        let lines = zip(readings, result.verdicts).map { reading, verdict in
+            let metrics = reading.depth ?? .unmeasured
+            return String(format: "%@ ext %.2f res %.1fmm bump %.1fmm %@",
+                          verdict.rawValue, max(reading.rect.width, reading.rect.height),
+                          metrics.residual * 1000, metrics.bump * 1000,
+                          metrics.distance.map { String(format: "%.2fm", $0) } ?? "no depth")
+        }
         if now.timeIntervalSince(lastFaceLog) >= 1 {
             lastFaceLog = now
-            DiagLog.log("faces: counted=\(liveInRange > 0 ? qualifying : 0) [\(faceSummary.joined(separator: "; "))]")
+            DiagLog.log("faces: counted=\(result.counted) [\(lines.joined(separator: "; "))]")
         }
-        // Distant faces only count alongside a face the depth check verified,
-        // so a photo held out of depth range cannot stand in for everyone.
-        updateHold(validCount: liveInRange > 0 ? qualifying : 0)
+        publish(result)
         #if DEBUG
-        updateDebug(debugFaces)
+        updateDebug(lines)
         #endif
     }
 
@@ -477,8 +369,8 @@ final class FaceCheck: NSObject, ObservableObject {
         let request = VNDetectFaceRectanglesRequest { [weak self] request, _ in
             guard let self else { return }
             let faces = (request.results as? [VNFaceObservation]) ?? []
-            let valid = faces.filter { $0.boundingBox.height >= Self.minFaceExtent }
-            self.updateHold(validCount: valid.count)
+            let valid = faces.filter { $0.boundingBox.height >= FaceDecision.minFaceExtent }
+            self.publish(self.decision.evaluate(count: valid.count, at: Date()))
             self.isProcessing = false
         }
         let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: orientation)
@@ -489,122 +381,6 @@ final class FaceCheck: NSObject, ObservableObject {
         }
     }
 
-    // MARK: Depth plane fit
-
-    // Two liveness metrics for a face region, both in meters:
-    // - residual: robust deviation from the best-fit plane. Separates a 3D
-    //   face from any flat surface at any tilt.
-    // - bump: median depth of the periphery minus the center. Positive
-    //   when the region bulges toward the camera, as a nose does.
-    // `normRect` is normalized with a top-left origin, matching buffer rows.
-    // `distance` is the median depth (meters) of the region, nil when too
-    // little valid depth was found to measure.
-    private static func depthMetrics(in normRect: CGRect, depth: CVPixelBuffer) -> (residual: Float, bump: Float, distance: Float?) {
-        CVPixelBufferLockBaseAddress(depth, .readOnly)
-        defer { CVPixelBufferUnlockBaseAddress(depth, .readOnly) }
-
-        guard let base = CVPixelBufferGetBaseAddress(depth) else { return (0, 0, nil) }
-        let width = CVPixelBufferGetWidth(depth)
-        let height = CVPixelBufferGetHeight(depth)
-        let rowBytes = CVPixelBufferGetBytesPerRow(depth)
-        let format = CVPixelBufferGetPixelFormatType(depth)
-
-        // Central region only, so background pixels at the box edges don't
-        // inflate the residual of a flat photo.
-        let inset = normRect.insetBy(
-            dx: normRect.width * 0.2,
-            dy: normRect.height * 0.2
-        )
-        let x0 = max(0, Int(inset.minX * CGFloat(width)))
-        let x1 = min(width - 1, Int(inset.maxX * CGFloat(width)))
-        let y0 = max(0, Int(inset.minY * CGFloat(height)))
-        let y1 = min(height - 1, Int(inset.maxY * CGFloat(height)))
-        guard x1 > x0, y1 > y0 else { return (0, 0, nil) }
-
-        // 9x9 sample grid: (x, y, depth) triples for the plane fit.
-        var samples: [(x: Float, y: Float, z: Float)] = []
-        let steps = 8
-        for iy in 0...steps {
-            let y = y0 + (y1 - y0) * iy / steps
-            let row = base.advanced(by: y * rowBytes)
-            for ix in 0...steps {
-                let x = x0 + (x1 - x0) * ix / steps
-                var v: Float
-                switch format {
-                case kCVPixelFormatType_DepthFloat32, kCVPixelFormatType_DisparityFloat32:
-                    v = row.assumingMemoryBound(to: Float32.self)[x]
-                case kCVPixelFormatType_DepthFloat16, kCVPixelFormatType_DisparityFloat16:
-                    v = Float(row.assumingMemoryBound(to: Float16.self)[x])
-                default:
-                    return (0, 0, nil)
-                }
-                // Disparity is 1/meters; convert so the threshold is metric.
-                if format == kCVPixelFormatType_DisparityFloat32 || format == kCVPixelFormatType_DisparityFloat16 {
-                    v = v > 0 ? 1 / v : .nan
-                }
-                if v.isFinite {
-                    samples.append((Float(ix) / Float(steps), Float(iy) / Float(steps), v))
-                }
-            }
-        }
-        guard samples.count > 8 else { return (0, 0, nil) }
-
-        // Background rejection: keep only the contiguous surface around the
-        // median depth. At steep angles a face box can hang past a screen's
-        // edge, and far background samples fake both metrics.
-        let sorted = samples.map(\.z).sorted()
-        let median = sorted[sorted.count / 2]
-        samples.removeAll { abs($0.z - median) > 0.15 }
-        guard samples.count > 20 else { return (0, 0, nil) }
-        let distance = median
-
-        // Least-squares plane z = a*x + b*y + c via the 3x3 normal equations.
-        let n = Float(samples.count)
-        var sx: Float = 0, sy: Float = 0, sz: Float = 0
-        var sxx: Float = 0, syy: Float = 0, sxy: Float = 0
-        var sxz: Float = 0, syz: Float = 0
-        for s in samples {
-            sx += s.x; sy += s.y; sz += s.z
-            sxx += s.x * s.x; syy += s.y * s.y; sxy += s.x * s.y
-            sxz += s.x * s.z; syz += s.y * s.z
-        }
-        let det = sxx * (syy * n - sy * sy)
-            - sxy * (sxy * n - sy * sx)
-            + sx * (sxy * sy - syy * sx)
-        guard abs(det) > .ulpOfOne else { return (0, 0, distance) }
-        let a = (sxz * (syy * n - sy * sy)
-            - sxy * (syz * n - sy * sz)
-            + sx * (syz * sy - syy * sz)) / det
-        let b = (sxx * (syz * n - sy * sz)
-            - sxz * (sxy * n - sx * sy)
-            + sx * (sxy * sz - syz * sx)) / det
-        let c = (sxx * (syy * sz - syz * sy)
-            - sxy * (sxy * sz - syz * sx)
-            + sxz * (sxy * sy - syy * sx)) / det
-
-        // Robust residual: MAD-based sigma, not RMS. Specular noise on a
-        // glossy screen shows up as scattered spikes that inflate RMS; the
-        // median deviation ignores them while a face's broad smooth curvature
-        // still registers.
-        let deviations = samples.map { abs($0.z - (a * $0.x + b * $0.y + c)) }.sorted()
-        let residual = 1.4826 * deviations[deviations.count / 2]
-
-        // Convexity: periphery median depth minus center median depth. Grid
-        // coords are normalized [0, 1]; the center block is the middle third.
-        // Medians for the same spike-immunity reason.
-        var center: [Float] = []
-        var ring: [Float] = []
-        for s in samples {
-            if s.x > 0.33, s.x < 0.67, s.y > 0.33, s.y < 0.67 {
-                center.append(s.z)
-            } else {
-                ring.append(s.z)
-            }
-        }
-        guard !center.isEmpty, !ring.isEmpty else { return (residual, 0, distance) }
-        let bump = ring.sorted()[ring.count / 2] - center.sorted()[center.count / 2]
-        return (residual, bump, distance)
-    }
 }
 
 extension FaceCheck: AVCapturePhotoCaptureDelegate {

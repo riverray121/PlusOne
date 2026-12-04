@@ -157,6 +157,19 @@ targets:
           NSExtensionPointIdentifier: com.apple.deviceactivity.monitor-extension
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SessionMonitor
 
+  PlusOneTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - Tests
+      - Sources/Shared
+      - Sources/App/FaceDecision.swift
+      - Sources/App/DepthMetrics.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.riverray.PlusOneTests
+        GENERATE_INFOPLIST_FILE: YES
+
 schemes:
   PlusOne:
     build:
@@ -164,5 +177,9 @@ schemes:
         PlusOne: all
     run:
       config: Debug
+    test:
+      config: Debug
+      targets:
+        - PlusOneTests
     archive:
       config: Release
