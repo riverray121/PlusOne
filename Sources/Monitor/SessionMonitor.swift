@@ -58,15 +58,12 @@ class SessionMonitor: DeviceActivityMonitor {
             return
         }
         if let ruleId = BreakManager.ruleId(from: activity) {
-            if BreakManager.isTick(event) {
-                BreakManager.shared.recordTick(ruleId)
-            } else if event == BreakManager.spentEvent {
-                if BreakManager.shared.spendIsGenuine(ruleId) {
-                    BreakManager.shared.clearActive(ruleId)
-                    SessionManager.shared.refreshShields()
-                } else {
-                    DiagLog.logNow("monitor: ignored spurious breakSpent for \(ruleId.uuidString.prefix(8))")
-                }
+            // The budget is enforced from counted progress only; a legacy
+            // budget event is logged and otherwise ignored.
+            if BreakManager.isTick(event), BreakManager.shared.recordProgress(ruleId) {
+                DiagLog.logNow("break \(ruleId.uuidString.prefix(8)) spent")
+                BreakManager.shared.clearActive(ruleId)
+                SessionManager.shared.refreshShields()
             }
             return
         }

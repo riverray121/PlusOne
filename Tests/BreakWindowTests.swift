@@ -64,43 +64,54 @@ final class BreakWindowTests: XCTestCase {
     func testTickStepKeepsProgressEventsBounded() {
         XCTAssertEqual(BreakManager.tickStep(forBudget: 1), 1)
         XCTAssertEqual(BreakManager.tickStep(forBudget: 20), 1)
-        XCTAssertEqual(BreakManager.tickStep(forBudget: 90), 3)
-        XCTAssertEqual(BreakManager.tickStep(forBudget: 600), 20)
+        XCTAssertEqual(BreakManager.tickStep(forBudget: 90), 5)
+        XCTAssertEqual(BreakManager.tickStep(forBudget: 600), 30)
     }
 
-    // The YouTube case: a spend with no progress behind it is iOS
-    // misreporting, not twenty minutes of use.
-    func testSpendWithoutProgressIsSpurious() {
+    // The December 8 YouTube break, replayed from the device log: the Mac's
+    // youtube.com time synced in at 00:03:49 as minutes 1 to 11 within
+    // milliseconds, then the phone's own viewing arrived a minute apart.
+    func testSyncedBurstDoesNotSpendTheBreak() {
         let rule = addBreak(start: 22, window: 180, minutes: 20)
         manager.markActive(rule.id, now: Fixture.date(hour: 22))
-        XCTAssertFalse(manager.spendIsGenuine(rule.id, now: Fixture.date(hour: 22, minute: 30)))
+        let burst = Fixture.date(day: 5, hour: 0, minute: 3)
+        for i in 0..<11 {
+            XCTAssertFalse(manager.recordProgress(rule.id, now: burst.addingTimeInterval(Double(i) * 0.01)))
+        }
+        for minute in 0..<8 {
+            XCTAssertFalse(manager.recordProgress(rule.id, now: Fixture.date(day: 5, hour: 0, minute: 27 + minute)))
+        }
+        XCTAssertEqual(store.breakUsage[rule.id.uuidString]?.countedMinutes, 8)
+        XCTAssertEqual(store.breakUsage[rule.id.uuidString]?.ignoredMinutes, 11)
     }
 
-    func testSpendFasterThanTheClockIsSpurious() {
+    func testRealUseSpendsTheBreakAtItsBudget() {
         let rule = addBreak(start: 22, window: 180, minutes: 20)
         manager.markActive(rule.id, now: Fixture.date(hour: 22))
-        manager.recordTick(rule.id, now: Fixture.date(hour: 22, minute: 10))
-        XCTAssertFalse(manager.spendIsGenuine(rule.id, now: Fixture.date(hour: 22, minute: 12)))
+        for minute in 1..<20 {
+            XCTAssertFalse(manager.recordProgress(rule.id, now: Fixture.date(hour: 22, minute: minute)))
+        }
+        XCTAssertTrue(manager.recordProgress(rule.id, now: Fixture.date(hour: 22, minute: 20)))
     }
 
-    func testSpendAfterRealUseIsGenuine() {
+    func testRealUseAfterABurstStillSpendsTheBreak() {
+        let rule = addBreak(start: 18, window: 240, minutes: 10)
+        manager.markActive(rule.id, now: Fixture.date(hour: 18))
+        let burst = Fixture.date(hour: 19, minute: 3)
+        for i in 0..<9 {
+            _ = manager.recordProgress(rule.id, now: burst.addingTimeInterval(Double(i) * 0.01))
+        }
+        var spent = false
+        for minute in 1...10 {
+            spent = manager.recordProgress(rule.id, now: Fixture.date(hour: 19, minute: 10 + minute))
+        }
+        XCTAssertTrue(spent)
+    }
+
+    func testReopeningAWindowForgetsEarlierUse() {
         let rule = addBreak(start: 22, window: 180, minutes: 20)
+        _ = manager.recordProgress(rule.id, now: Fixture.date(hour: 21))
         manager.markActive(rule.id, now: Fixture.date(hour: 22))
-        manager.recordTick(rule.id, now: Fixture.date(hour: 22, minute: 10))
-        manager.recordTick(rule.id, now: Fixture.date(hour: 22, minute: 11))
-        XCTAssertTrue(manager.spendIsGenuine(rule.id, now: Fixture.date(hour: 22, minute: 29)))
-    }
-
-    func testOneMinuteBudgetHasNoTicksToRequire() {
-        let rule = addBreak(start: 22, window: 60, minutes: 1)
-        manager.markActive(rule.id, now: Fixture.date(hour: 22))
-        XCTAssertTrue(manager.spendIsGenuine(rule.id, now: Fixture.date(hour: 22, minute: 1)))
-    }
-
-    func testReopeningAWindowForgetsEarlierProgress() {
-        let rule = addBreak(start: 22, window: 180, minutes: 20)
-        manager.recordTick(rule.id, now: Fixture.date(hour: 21))
-        manager.markActive(rule.id, now: Fixture.date(hour: 22))
-        XCTAssertNil(store.breakFirstTicks[rule.id.uuidString])
+        XCTAssertNil(store.breakUsage[rule.id.uuidString])
     }
 }

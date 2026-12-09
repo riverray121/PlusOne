@@ -14,7 +14,6 @@ struct BreakManager {
     // check their list for emptiness first.
     private let center = DeviceActivityCenter()
 
-    static let spentEvent = DeviceActivityEvent.Name("breakSpent")
 
     private static let activityPrefix = "break-"
 
@@ -38,6 +37,7 @@ struct BreakManager {
     func syncMonitoring(now: Date = Date()) {
         let rules = store.breakRules
         let armed = store.armedBreaks?.rules ?? []
+        let eventsCurrent = store.armedBreaks?.eventsVersion == Self.eventsVersion
         let armedById = Dictionary(uniqueKeysWithValues: armed.map { ($0.id, $0) })
         let monitored = Set(center.activities)
 
@@ -53,7 +53,7 @@ struct BreakManager {
 
         for rule in rules {
             let unchanged = armedById[rule.id] == rule
-            if unchanged, monitored.contains(activity(for: rule)) { continue }
+            if unchanged, eventsCurrent, monitored.contains(activity(for: rule)) { continue }
             center.stopMonitoring([activity(for: rule)])
             // A missing schedule never opened its current window, so the
             // foreground backstop is left free to open it.
@@ -68,7 +68,7 @@ struct BreakManager {
             )
         }
 
-        store.armedBreaks = ArmedBreaks(rules: rules)
+        store.armedBreaks = ArmedBreaks(rules: rules, eventsVersion: Self.eventsVersion)
     }
 
     // Protection toggled off: stop the schedules and forget open windows.
@@ -91,53 +91,50 @@ struct BreakManager {
         )
     }
 
-    // Progress events at each `tickMinutes` of use before the budget, which
-    // the monitor only logs. They show when iOS counts usage against a
-    // break, which the budget event alone cannot.
+    // A break is enforced from progress events, not one budget event: iOS
+    // folds other devices' synced use into the same count (see BreakUsage),
+    // so the budget is reached when the counted events say so. Events run
+    // to `coverage` times the budget so counting continues after a burst
+    // of synced use has consumed the first ones, at most `maxTicks` events.
     static let tickPrefix = "breakTick-"
-    private static let maxTicks = 30
+    private static let maxTicks = 60
+    private static let coverage = 3
+    // Bumped whenever the events change, so armed breaks are re-armed.
+    static let eventsVersion = 2
 
-    // Every event counts only usage after monitoring starts. The default
-    // event also counts earlier usage in the same window, so a break armed
-    // or re-armed mid-window would open with part of its minutes spent.
     private func events(for rule: BreakRule) -> [DeviceActivityEvent.Name: DeviceActivityEvent] {
-        var events = [Self.spentEvent: usageEvent(rule, minutes: rule.minutes)]
         let step = Self.tickStep(forBudget: rule.minutes)
-        for minutes in stride(from: step, to: rule.minutes, by: step) {
+        var events: [DeviceActivityEvent.Name: DeviceActivityEvent] = [:]
+        for minutes in stride(from: step, through: rule.minutes * Self.coverage, by: step) {
             events[.init("\(Self.tickPrefix)\(minutes)")] = usageEvent(rule, minutes: minutes)
         }
         return events
     }
 
     static func tickStep(forBudget minutes: Int) -> Int {
-        max(1, Int((Double(minutes) / Double(maxTicks)).rounded(.up)))
+        max(1, Int((Double(minutes * coverage) / Double(maxTicks)).rounded(.up)))
     }
 
     static func isTick(_ event: DeviceActivityEvent.Name) -> Bool {
         event.rawValue.hasPrefix(tickPrefix)
     }
 
-    func recordTick(_ id: UUID, now: Date = Date()) {
-        var ticks = store.breakFirstTicks
-        guard ticks[id.uuidString] == nil else { return }
-        ticks[id.uuidString] = now
-        store.breakFirstTicks = ticks
+    // Records one progress event and returns whether the break's budget is
+    // now spent by counted use.
+    func recordProgress(_ id: UUID, now: Date = Date()) -> Bool {
+        guard let rule = rule(withId: id) else { return false }
+        var all = store.breakUsage
+        var usage = all[id.uuidString] ?? BreakUsage()
+        usage.record(step: Self.tickStep(forBudget: rule.minutes), at: now)
+        all[id.uuidString] = usage
+        store.breakUsage = all
+        DiagLog.logNow("break \(id.uuidString.prefix(8)) use: counted \(usage.countedMinutes)/\(rule.minutes) min, ignored synced \(usage.ignoredMinutes) min")
+        return usage.countedMinutes >= rule.minutes
     }
 
-    // Whether a budget-spent callback is backed by real use. DeviceActivity
-    // sometimes reports a threshold with little or no matching use (Screen
-    // Time itself showing a fraction of the budget). Use cannot accrue faster
-    // than the clock, so a genuine spend arrives at least the budget, less
-    // the first tick, after the first tick; a spurious one arrives alone or
-    // with every tick at once. The 0.9 factor absorbs callback latency.
-    func spendIsGenuine(_ id: UUID, now: Date = Date()) -> Bool {
-        guard let rule = rule(withId: id) else { return true }
-        let step = Self.tickStep(forBudget: rule.minutes)
-        guard rule.minutes > step else { return true }
-        guard let first = store.breakFirstTicks[id.uuidString] else { return false }
-        return now.timeIntervalSince(first) >= Double((rule.minutes - step) * 60) * 0.9
-    }
-
+    // Every event counts only usage after monitoring starts. The default
+    // event also counts earlier usage in the same window, so a break armed
+    // or re-armed mid-window would open with part of its minutes spent.
     private func usageEvent(_ rule: BreakRule, minutes: Int) -> DeviceActivityEvent {
         let threshold = DateComponents(minute: minutes)
         if #available(iOS 17.4, *) {
@@ -192,9 +189,9 @@ struct BreakManager {
         var opened = store.openedBreakWindows
         opened[id.uuidString] = start ?? now
         store.openedBreakWindows = opened
-        var ticks = store.breakFirstTicks
-        ticks.removeValue(forKey: id.uuidString)
-        store.breakFirstTicks = ticks
+        var usage = store.breakUsage
+        usage.removeValue(forKey: id.uuidString)
+        store.breakUsage = usage
     }
 
     func clearActive(_ id: UUID) {
@@ -268,4 +265,6 @@ struct BreakManager {
 // against it so unchanged rules keep their schedules.
 struct ArmedBreaks: Codable, Equatable {
     var rules: [BreakRule]
+    // nil for snapshots saved before events were versioned.
+    var eventsVersion: Int?
 }
