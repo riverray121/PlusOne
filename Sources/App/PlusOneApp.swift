@@ -14,6 +14,7 @@ struct PlusOneApp: App {
                 .environmentObject(appState)
                 .onChange(of: scenePhase) { phase in
                     DiagLog.log("app: scene \(phase)")
+                    if phase == .active { LockProbe.prepare() }
                     // Shields are re-applied only after due changes, lapsed
                     // sessions and expired limits land, since each of those
                     // changes what should be shielded. refresh() then surfaces

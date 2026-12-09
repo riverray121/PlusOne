@@ -53,3 +53,28 @@ enum DiagLog {
         }
     }
 }
+
+// Whether the phone is locked, as seen from any process. The app writes a
+// probe file with complete data protection while unlocked; that file is
+// unreadable from about ten seconds after the phone locks until it unlocks.
+// Lets the log show whether use counted against a break could have been on
+// this phone at all.
+enum LockProbe {
+    private static var url: URL? {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: AppGroup.suite)?
+            .appendingPathComponent("Library/LockProbe/probe")
+    }
+
+    // Called by the app in the foreground, when the phone is unlocked.
+    static func prepare() {
+        guard let url, !FileManager.default.fileExists(atPath: url.path) else { return }
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? Data("unlocked".utf8).write(to: url, options: .completeFileProtection)
+    }
+
+    // nil when the probe file does not exist yet.
+    static var isLocked: Bool? {
+        guard let url, FileManager.default.fileExists(atPath: url.path) else { return nil }
+        return (try? Data(contentsOf: url)) == nil
+    }
+}

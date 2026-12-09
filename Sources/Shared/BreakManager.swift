@@ -128,7 +128,8 @@ struct BreakManager {
         usage.record(step: Self.tickStep(forBudget: rule.minutes), at: now)
         all[id.uuidString] = usage
         store.breakUsage = all
-        DiagLog.logNow("break \(id.uuidString.prefix(8)) use: counted \(usage.countedMinutes)/\(rule.minutes) min, ignored synced \(usage.ignoredMinutes) min")
+        let locked = LockProbe.isLocked.map { $0 ? "locked" : "unlocked" } ?? "lock unknown"
+        DiagLog.logNow("break \(id.uuidString.prefix(8)) use: counted \(usage.countedMinutes)/\(rule.minutes) min, ignored synced \(usage.ignoredMinutes) min, phone \(locked)")
         return usage.countedMinutes >= rule.minutes
     }
 
