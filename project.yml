@@ -171,6 +171,12 @@ targets:
       - Sources/Mac
       - Sources/MacShared
       - MacResources
+      # launchd keeps the app running: it relaunches whenever the app exits.
+      - path: MacLaunchAgent
+        buildPhase:
+          copyFiles:
+            destination: wrapper
+            subpath: Contents/Library/LaunchAgents
     entitlements:
       path: Entitlements/PlusOneMac.entitlements
       properties:

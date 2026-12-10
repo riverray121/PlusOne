@@ -28,19 +28,23 @@ struct PlusOneMacApp: App {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let server = LocalServer()
+    private static let agent = SMAppService.agent(plistName: "com.riverray.PlusOneMac.agent.plist")
+    private static let agentLabel = "com.riverray.PlusOneMac.agent"
 
-    private static let loginItemSetKey = "loginItemSet"
-
+    // The copy that serves the extensions always runs under launchd, which
+    // relaunches it whenever it exits, so quitting cannot lift the rules. A
+    // copy opened from Finder registers the agent if needed and hands over.
     func applicationDidFinishLaunching(_ notification: Notification) {
-        server.start()
-        // Opens at login from the first launch: rules that only apply while
-        // the app happens to be open are easy to skip. The settings toggle
-        // can turn it off.
-        let defaults = UserDefaults.standard
-        if !defaults.bool(forKey: Self.loginItemSetKey) {
-            try? SMAppService.mainApp.register()
-            defaults.set(true, forKey: Self.loginItemSetKey)
+        let underLaunchd = ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] == Self.agentLabel
+        if !underLaunchd {
+            if Self.agent.status != .enabled { try? Self.agent.register() }
+            try? SMAppService.mainApp.unregister()
+            if Self.agent.status == .enabled {
+                NSApp.terminate(nil)
+                return
+            }
         }
+        server.start()
     }
 }
 
@@ -67,7 +71,6 @@ struct MenuContent: View {
                 openWindow(id: "settings")
                 NSApp.activate(ignoringOtherApps: true)
             }
-            Button("Quit PlusOne") { NSApp.terminate(nil) }
         }
         .padding(14)
         .frame(width: 260)
@@ -99,11 +102,10 @@ func clock(_ seconds: TimeInterval) -> String {
         : String(format: "%d:%02d", s / 60, s % 60)
 }
 
-// The settings window: site rules and launch at login.
+// The settings window: site rules.
 struct RulesView: View {
     @EnvironmentObject private var store: SiteStore
     @State private var selection: UUID?
-    @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
 
     var body: some View {
         NavigationSplitView {
@@ -140,16 +142,6 @@ struct RulesView: View {
                 Text("Select a site.")
                     .foregroundStyle(.secondary)
             }
-        }
-        .toolbar {
-            Toggle("Open at login", isOn: $launchAtLogin)
-                .onChange(of: launchAtLogin) { _, on in
-                    do {
-                        if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-                    } catch {
-                        launchAtLogin = SMAppService.mainApp.status == .enabled
-                    }
-                }
         }
         .onAppear { selection = selection ?? store.rules.first?.id }
     }

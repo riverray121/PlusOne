@@ -6,8 +6,23 @@ const api = globalThis.browser ?? globalThis.chrome;
 const SERVER = "http://127.0.0.1:47321";
 const GATE = api.runtime.getURL("gate.html");
 
-// Last known rules and statuses, refreshed on every server reply.
+// Sites gated before the Mac app has ever been reached, so a fresh install
+// with the app not running still holds these closed.
+const FALLBACK_SITES = [
+  { id: "fallback-x", name: "X", domains: ["x.com", "twitter.com"] },
+  { id: "fallback-youtube", name: "YouTube", domains: ["youtube.com", "youtu.be"] },
+];
+
+// Last known rules and statuses, refreshed on every server reply and kept in
+// storage so the domains survive the worker being suspended or the app quitting.
 let sites = [];
+const loaded = api.storage.local.get("sites").then((stored) => {
+  if (sites.length === 0) sites = closedSites(stored.sites?.length ? stored.sites : FALLBACK_SITES);
+});
+
+function closedSites(list) {
+  return list.map((site) => ({ ...site, status: { kind: "unreachable" } }));
+}
 
 async function call(path, body) {
   const response = await fetch(SERVER + path, {
@@ -18,6 +33,7 @@ async function call(path, body) {
   if (!response.ok) throw new Error(`PlusOne ${path} ${response.status}`);
   const reply = await response.json();
   sites = reply.sites;
+  api.storage.local.set({ sites: sites.map(({ id, name, domains }) => ({ id, name, domains })) });
   return reply;
 }
 
@@ -53,21 +69,23 @@ async function enforceAll() {
 }
 
 async function refresh() {
+  await loaded;
   try {
     await call("/state");
   } catch {
     // Unreachable app: keep the last known domains, all closed.
-    sites = sites.map((site) => ({ ...site, status: { kind: "unreachable" } }));
+    sites = closedSites(sites);
   }
   await enforceAll();
 }
 
 api.tabs.onUpdated.addListener((tabId, change, tab) => {
-  if (change.url || change.status === "loading") enforceTab(tab).catch(() => {});
+  if (change.url || change.status === "loading") loaded.then(() => enforceTab(tab)).catch(() => {});
 });
 
 api.runtime.onMessage.addListener((message, sender, sendResponse) => {
   (async () => {
+    await loaded;
     try {
       if (message.type === "use") {
         const site = siteFor(message.host);
@@ -89,11 +107,13 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
         return sendResponse({ site: reply.sites.find((s) => s.id === site.id) ?? null });
       }
       if (message.type === "domains") {
-        if (sites.length === 0) await call("/state").catch(() => {});
+        await call("/state").catch(() => {});
         return sendResponse({ domains: sites.flatMap((s) => s.domains) });
       }
     } catch {
-      sendResponse({ unreachable: true });
+      sites = closedSites(sites);
+      if (sender.tab) await enforceTab(sender.tab).catch(() => {});
+      sendResponse({ unreachable: true, gated: true });
     }
   })();
   return true;
