@@ -49,7 +49,7 @@ struct SiteEngine {
         }
         if state.open { return .open }
         if let ends = state.countdownEnds {
-            return ends > now ? .countingDown(remaining: ends.timeIntervalSince(now)) : .closed
+            return .countingDown(remaining: ends.timeIntervalSince(now))
         }
         return .closed
     }
@@ -63,17 +63,11 @@ struct SiteEngine {
         return state
     }
 
-    // Opens the site once its countdown has run. Returns the state unchanged
-    // if the countdown has not finished; the extension's page cannot open a
-    // site early.
+    // Opening needs no request of its own: an ended countdown opens the
+    // site (see normalized). This only applies that, so a page cannot open
+    // a site early.
     func finishCountdown(_ state: SiteState, at now: Date) -> SiteState {
-        var state = normalized(state, at: now)
-        guard let ends = state.countdownEnds, ends <= now else { return state }
-        guard case .closed = status(state, at: now) else { return state }
-        state.countdownEnds = nil
-        state.open = true
-        state.lastUse = now
-        return state
+        normalized(state, at: now)
     }
 
     // Banks use since the previous report while the site is open, and starts
@@ -112,13 +106,17 @@ struct SiteEngine {
         if let until = state.breakUntil, until <= now {
             state.breakUntil = nil
         }
+        // An ended countdown opens the site on its own: a page that misses
+        // the moment and polls late must find the site open, not closed.
+        if let ends = state.countdownEnds, ends <= now {
+            state.countdownEnds = nil
+            state.open = true
+            state.lastUse = ends
+        }
         if let last = state.lastUse {
             let idle = now.timeIntervalSince(last)
             if idle >= TimeInterval(rule.breakSeconds) { state.continuousUse = 0 }
             if state.open, idle >= Self.idleClose { state.open = false }
-        }
-        if let ends = state.countdownEnds, ends.addingTimeInterval(Self.idleClose) < now {
-            state.countdownEnds = nil
         }
         return state
     }

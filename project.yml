@@ -202,8 +202,9 @@ targets:
         ENABLE_HARDENED_RUNTIME: YES
     sources:
       - Sources/SafariExtension
+      # Safari reads manifest.json from the top of the extension's
+      # Resources, so the files are copied individually, not as a folder.
       - path: WebExtension
-        type: folder
         buildPhase: resources
     entitlements:
       path: Entitlements/PlusOneSafariExtension.entitlements

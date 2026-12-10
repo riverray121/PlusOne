@@ -42,6 +42,23 @@ final class SiteEngineTests: XCTestCase {
         XCTAssertEqual(x.status(state, at: at(30)), .open)
     }
 
+    // The gate page polls state and starts a countdown whenever it sees a
+    // closed site; an ended countdown must read as open, not closed, or the
+    // page starts the next countdown instead of opening the site.
+    func testEndedCountdownReadsAsOpenWithoutFinishing() {
+        var state = x.startCountdown(SiteState(), at: at(0))
+        XCTAssertEqual(x.status(state, at: at(30.4)), .open)
+        state = x.startCountdown(state, at: at(30.4))
+        XCTAssertEqual(x.status(state, at: at(31)), .open, "a late start request must not restart the countdown")
+        state = x.recordUse(state, at: at(35))
+        XCTAssertEqual(x.status(state, at: at(35)), .open)
+    }
+
+    func testCountdownLeftUnattendedClosesAgain() {
+        let state = x.startCountdown(SiteState(), at: at(0))
+        XCTAssertEqual(x.status(state, at: at(30 + 121)), .closed)
+    }
+
     func testXBreaksAfterThreeMinutesOfUseForThreeMinutes() {
         var (state, opened) = open(x, at: 0)
         state = use(x, state, from: opened, seconds: 175)
