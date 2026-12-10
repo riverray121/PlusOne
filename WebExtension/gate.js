@@ -6,6 +6,7 @@ const target = new URLSearchParams(location.search).get("to") ?? "";
 const title = document.getElementById("title");
 const timer = document.getElementById("timer");
 const detail = document.getElementById("detail");
+const openApp = document.getElementById("open-app");
 
 const clock = (seconds) => {
   const s = Math.max(0, Math.ceil(seconds));
@@ -31,8 +32,9 @@ function show(heading, time, text) {
 
 async function tick() {
   const reply = await ask("poll");
+  openApp.hidden = !reply.unreachable;
   if (reply.unreachable) {
-    show("PlusOne for Mac isn't running.", "", "Open PlusOne on this Mac to continue. This page retries on its own.");
+    show("PlusOne for Mac isn't running.", "", "Open PlusOne to continue. This page continues on its own once it's open.");
     return setTimeout(tick, 3000);
   }
   const site = reply.site;

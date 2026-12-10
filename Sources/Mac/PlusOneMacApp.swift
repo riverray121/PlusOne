@@ -28,22 +28,15 @@ struct PlusOneMacApp: App {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let server = LocalServer()
-    private static let agent = SMAppService.agent(plistName: "com.riverray.PlusOneMac.agent.plist")
-    private static let agentLabel = "com.riverray.PlusOneMac.agent"
 
-    // The copy that serves the extensions always runs under launchd, which
-    // relaunches it whenever it exits, so quitting cannot lift the rules. A
-    // copy opened from Finder registers the agent if needed and hands over.
+    // Opens at login. Quitting does not lift any rule: the extension keeps
+    // gated sites closed while the app is unreachable, and its gate page
+    // reopens the app.
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let underLaunchd = ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] == Self.agentLabel
-        if !underLaunchd {
-            if Self.agent.status != .enabled { try? Self.agent.register() }
-            try? SMAppService.mainApp.unregister()
-            if Self.agent.status == .enabled {
-                NSApp.terminate(nil)
-                return
-            }
-        }
+        // No launchd agent ships with the app; clear any registration of one
+        // so launchd stops trying to start it.
+        try? SMAppService.agent(plistName: "com.riverray.PlusOneMac.agent.plist").unregister()
+        if SMAppService.mainApp.status != .enabled { try? SMAppService.mainApp.register() }
         server.start()
     }
 }
@@ -71,6 +64,10 @@ struct MenuContent: View {
                 openWindow(id: "settings")
                 NSApp.activate(ignoringOtherApps: true)
             }
+            Button("Quit PlusOne") { NSApp.terminate(nil) }
+            Text("Quitting keeps gated sites closed until PlusOne is open again.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
         .padding(14)
         .frame(width: 260)

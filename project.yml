@@ -171,12 +171,6 @@ targets:
       - Sources/Mac
       - Sources/MacShared
       - MacResources
-      # launchd keeps the app running: it relaunches whenever the app exits.
-      - path: MacLaunchAgent
-        buildPhase:
-          copyFiles:
-            destination: wrapper
-            subpath: Contents/Library/LaunchAgents
     entitlements:
       path: Entitlements/PlusOneMac.entitlements
       properties:
@@ -191,6 +185,10 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         # Menu-bar only: no Dock icon.
         LSUIElement: true
+        # The extension's gate page opens the app with plusone://open.
+        CFBundleURLTypes:
+          - CFBundleURLName: com.riverray.PlusOneMac
+            CFBundleURLSchemes: [plusone]
     dependencies:
       - target: PlusOneSafariExtension
 
