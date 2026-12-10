@@ -1,3 +1,4 @@
+import SafariServices
 import ServiceManagement
 import SwiftUI
 
@@ -13,7 +14,7 @@ struct PlusOneMacApp: App {
             MenuContent()
                 .environmentObject(store)
         } label: {
-            Image(systemName: "person.2.fill")
+            Image(systemName: store.safariExtensionEnabled == false ? "exclamationmark.triangle.fill" : "person.2.fill")
         }
         .menuBarExtraStyle(.window)
 
@@ -50,6 +51,16 @@ struct MenuContent: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("PlusOne")
                 .font(.headline)
+            if store.safariExtensionEnabled == false {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label("The Safari extension is off, so Safari isn't blocked.", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                        .font(.callout)
+                    Button("Turn It On in Safari") {
+                        SFSafariApplication.showPreferencesForExtension(withIdentifier: SiteStore.safariExtensionId)
+                    }
+                }
+            }
             ForEach(store.rules) { rule in
                 VStack(alignment: .leading, spacing: 2) {
                     Text(rule.name)

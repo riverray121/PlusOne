@@ -1,4 +1,5 @@
 import Foundation
+import SafariServices
 import SwiftUI
 
 // Rules and per-site pacing state for the Mac, persisted in the app's
@@ -16,6 +17,11 @@ final class SiteStore: ObservableObject {
     }
     // Ticks once a second so status text counts down in the menu.
     @Published private(set) var now = Date()
+    // Whether the Safari extension is on. Safari turns it off whenever the
+    // app is replaced, and turning it off is the easiest way around the
+    // rules, so the menu shows it. nil until first checked.
+    @Published private(set) var safariExtensionEnabled: Bool?
+    static let safariExtensionId = "com.riverray.PlusOneMac.SafariExtension"
 
     private static let rulesKey = "siteRules"
     private static let statesKey = "siteStates"
@@ -28,8 +34,25 @@ final class SiteStore: ObservableObject {
             ?? SiteRule.defaults
         states = defaults.data(forKey: Self.statesKey).flatMap { try? decoder.decode([UUID: SiteState].self, from: $0) }
             ?? [:]
+        var ticks = 0
         clock = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.now = Date() }
+            Task { @MainActor in
+                self?.now = Date()
+                if ticks % 10 == 0 { self?.checkSafariExtension() }
+                ticks += 1
+            }
+        }
+    }
+
+    func checkSafariExtension() {
+        SFSafariExtensionManager.getStateOfSafariExtension(withIdentifier: Self.safariExtensionId) { state, _ in
+            Task { @MainActor in
+                let enabled = state?.isEnabled
+                if enabled != self.safariExtensionEnabled {
+                    DiagLogMac.log("safari extension enabled=\(String(describing: enabled))")
+                    self.safariExtensionEnabled = enabled
+                }
+            }
         }
     }
 
