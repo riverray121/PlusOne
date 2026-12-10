@@ -157,11 +157,84 @@ targets:
           NSExtensionPointIdentifier: com.apple.deviceactivity.monitor-extension
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SessionMonitor
 
+  PlusOneMac:
+    type: application
+    platform: macOS
+    deploymentTarget: "14.0"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.riverray.PlusOneMac
+        PRODUCT_NAME: PlusOne
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_HARDENED_RUNTIME: YES
+    sources:
+      - Sources/Mac
+      - Sources/MacShared
+      - MacResources
+    entitlements:
+      path: Entitlements/PlusOneMac.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        # The browser extensions reach the app on 127.0.0.1.
+        com.apple.security.network.server: true
+    info:
+      path: Info/PlusOneMac-Info.plist
+      properties:
+        CFBundleDisplayName: PlusOne
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # Menu-bar only: no Dock icon.
+        LSUIElement: true
+    dependencies:
+      - target: PlusOneSafariExtension
+
+  PlusOneSafariExtension:
+    type: app-extension
+    platform: macOS
+    deploymentTarget: "14.0"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.riverray.PlusOneMac.SafariExtension
+        ENABLE_HARDENED_RUNTIME: YES
+    sources:
+      - Sources/SafariExtension
+      - path: WebExtension
+        type: folder
+        buildPhase: resources
+    entitlements:
+      path: Entitlements/PlusOneSafariExtension.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+    info:
+      path: Info/PlusOneSafariExtension-Info.plist
+      properties:
+        CFBundleDisplayName: PlusOne
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.Safari.web-extension
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SafariWebExtensionHandler
+
+  PlusOneMacTests:
+    type: bundle.unit-test
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - Tests/Mac
+      - Sources/MacShared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.riverray.PlusOneMacTests
+        GENERATE_INFOPLIST_FILE: YES
+
   PlusOneTests:
     type: bundle.unit-test
     platform: iOS
     sources:
-      - Tests
+      - path: Tests
+        excludes:
+          - "Mac/**"
       - Sources/Shared
       - Sources/App/FaceDecision.swift
       - Sources/App/DepthMetrics.swift
@@ -183,3 +256,13 @@ schemes:
         - PlusOneTests
     archive:
       config: Release
+  PlusOneMac:
+    build:
+      targets:
+        PlusOneMac: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - PlusOneMacTests
