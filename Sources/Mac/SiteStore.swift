@@ -47,7 +47,8 @@ final class SiteStore: ObservableObject {
     func checkSafariExtension() {
         SFSafariExtensionManager.getStateOfSafariExtension(withIdentifier: Self.safariExtensionId) { state, _ in
             Task { @MainActor in
-                let enabled = state?.isEnabled
+                // Safari sometimes answers without a state; keep the last one.
+                guard let enabled = state?.isEnabled else { return }
                 if enabled != self.safariExtensionEnabled {
                     DiagLogMac.log("safari extension enabled=\(String(describing: enabled))")
                     self.safariExtensionEnabled = enabled
