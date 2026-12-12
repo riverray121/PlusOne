@@ -1,38 +1,39 @@
 import AppKit
 import SwiftUI
 
-// A floating window over the browser while the front tab is on a gated site
-// that is not open: the opening countdown, a break, or a spent allowance.
+// The opening countdown, a break, or a spent allowance, on a cover over
+// the whole screen the browser is on, opaque so the page is
+// not readable behind it, kept below the menu bar so switching apps still
+// works. Shown only while the front browser tab is on a gated site that is
+// not open; hidden the moment another app comes forward.
 @MainActor
 final class GatePanel {
-    private var panel: NSPanel?
+    private var window: NSPanel?
     private let model = GateModel()
 
     func show(name: String, status: SiteStatus) {
         model.name = name
         model.status = status
-        if panel == nil {
-            let panel = NSPanel(
-                contentRect: NSRect(x: 0, y: 0, width: 420, height: 260),
-                styleMask: [.nonactivatingPanel, .titled, .fullSizeContentView],
-                backing: .buffered, defer: false
-            )
-            panel.titleVisibility = .hidden
-            panel.titlebarAppearsTransparent = true
-            panel.isMovable = false
-            panel.level = .floating
-            panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-            panel.contentView = NSHostingView(rootView: GateView(model: model))
-            self.panel = panel
+        let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
+        guard let frame = screen?.visibleFrame else { return }
+        if window == nil {
+            let window = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
+                                 backing: .buffered, defer: false)
+            window.level = .floating
+            window.isOpaque = true
+            window.backgroundColor = .windowBackgroundColor
+            window.hasShadow = false
+            window.collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
+            window.contentView = NSHostingView(rootView: GateView(model: model))
+            self.window = window
         }
-        if let panel, !panel.isVisible {
-            panel.center()
-            panel.orderFrontRegardless()
-        }
+        guard let window else { return }
+        if window.frame != frame { window.setFrame(frame, display: true) }
+        if !window.isVisible { window.orderFrontRegardless() }
     }
 
     func hide() {
-        panel?.orderOut(nil)
+        window?.orderOut(nil)
     }
 }
 
@@ -61,7 +62,7 @@ struct GateView: View {
                 .multilineTextAlignment(.center)
         }
         .padding(28)
-        .frame(width: 420, height: 260)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var title: String {

@@ -25,6 +25,9 @@ final class BrowserWatcher {
     }
 
     private var timer: Timer?
+    private var activation: NSObjectProtocol?
+    // Increments per poll; a reply from an older poll is dropped.
+    private var generation = 0
     private let queue = DispatchQueue(label: "com.riverray.plusone.mac.browser")
     // Front browser tab, nil when the front app is not a known browser.
     var onFront: ((Front?) -> Void)?
@@ -33,10 +36,19 @@ final class BrowserWatcher {
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.poll() }
         }
+        // Re-read as soon as another app comes forward, so the gate hides
+        // the moment the browser is left.
+        activation = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.poll() }
+        }
         poll()
     }
 
     private func poll() {
+        generation += 1
+        let current = generation
         guard let app = NSWorkspace.shared.frontmostApplication,
               let id = app.bundleIdentifier,
               let script = Self.scripts[id] else {
@@ -49,6 +61,9 @@ final class BrowserWatcher {
             let url = NSAppleScript(source: source)?.executeAndReturnError(&error).stringValue
             let host = url.flatMap { URL(string: $0)?.host?.lowercased() }
             Task { @MainActor in
+                // Drop a reply that a newer poll or an app switch overtook.
+                guard current == self.generation,
+                      NSWorkspace.shared.frontmostApplication?.bundleIdentifier == id else { return }
                 self.onFront?(host.map { Front(bundleId: id, host: $0) })
             }
         }
