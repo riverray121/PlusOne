@@ -22,15 +22,21 @@ final class Coordinator {
     private var pending: (rule: SiteRule, tab: BrowserWatcher.Front)?
     // The last front browser tab the watcher reported.
     private var lastFront: BrowserWatcher.Front?
-    // Whether each site allowed use at the last policy push, to pause its
-    // media the moment it closes.
-    private var wasOpen: [UUID: Bool] = [:]
+    // The in-page cover last sent for each site, nil while it is open.
+    private var covers: [UUID: BrowserWatcher.Cover] = [:]
+    // Browsers that run the in-page cover; the panel stands in for the rest.
+    private var inPage: [String: Bool] = [:]
+    private var ticks = 0
 
     func start() {
         filter.onBlocked = { [weak self] id in self?.blocked(siteId: id) }
         filter.activate()
         watcher.onFront = { [weak self] front in self?.frontChanged(front) }
+        watcher.onInPageResult = { [weak self] id, ok in self?.inPage[id] = ok }
         watcher.start()
+        // Clears covers a previous run left in pages; closed sites get theirs
+        // back on the first policy push.
+        for rule in store.rules { watcher.setCover(nil, on: rule.domains) }
         tick = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.pushPolicy() }
         }
@@ -41,12 +47,36 @@ final class Coordinator {
 
     private func pushPolicy() {
         let now = Date()
+        ticks += 1
         filter.push(FilterPolicy(sites: store.rules.map { rule in
-            let open = store.status(of: rule, at: now).allowsUse
-            if wasOpen[rule.id] == true, !open { watcher.pauseMedia(on: rule.domains) }
-            wasOpen[rule.id] = open
-            return FilterPolicy.Site(id: rule.id.uuidString, name: rule.name, domains: rule.domains, open: open)
+            let status = store.status(of: rule, at: now)
+            updateCover(rule, status, now: now)
+            return FilterPolicy.Site(id: rule.id.uuidString, name: rule.name, domains: rule.domains,
+                                     open: status.allowsUse)
         }))
+    }
+
+    // Sends the in-page cover when it changes, and every few seconds while a
+    // site is closed so tabs that load since then are covered too.
+    private func updateCover(_ rule: SiteRule, _ status: SiteStatus, now: Date) {
+        let until: Date?
+        switch status {
+        case .open: until = nil
+        case .closed: until = now
+        case .countingDown(let remaining), .onBreak(let remaining): until = now.addingTimeInterval(remaining)
+        case .allowanceSpent(let date): until = date
+        }
+        let cover = until.map {
+            BrowserWatcher.Cover(title: GateText.title(name: rule.name, status: status),
+                                 detail: GateText.detail(status), until: Int($0.timeIntervalSince1970.rounded()))
+        }
+        let last = covers[rule.id]
+        // The end time is recomputed each second, so a one second drift is
+        // not a change.
+        let changed = cover?.title != last?.title || abs((cover?.until ?? 0) - (last?.until ?? 0)) > 1
+        guard changed || (cover != nil && ticks % 5 == 0) else { return }
+        covers[rule.id] = changed ? cover : last
+        watcher.setCover(changed ? cover : last, on: rule.domains)
     }
 
     private func rule(for host: String) -> SiteRule? {
@@ -100,8 +130,12 @@ final class Coordinator {
             }
         } else {
             heldBrowser = front.bundleId
-            panel.show(name: rule.name, status: status, over: front.contentFrame,
-                       pid: front.pid, toolbar: front.toolbarHeight)
+            if inPage[front.bundleId] == true {
+                panel.hide()
+            } else {
+                panel.show(name: rule.name, status: status, over: front.contentFrame,
+                           pid: front.pid, toolbar: front.toolbarHeight)
+            }
         }
         pushPolicy()
     }

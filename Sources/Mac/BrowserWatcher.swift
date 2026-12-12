@@ -153,30 +153,88 @@ final class BrowserWatcher {
         }
     }
 
-    // Pauses video and audio in every tab on these domains, in each running
-    // browser. Needs the browser's "Allow JavaScript from Apple Events"
-    // setting; without it the browser refuses and nothing happens.
-    func pauseMedia(on domains: [String]) {
-        let js = "document.querySelectorAll('video,audio').forEach(function(m){m.pause()})"
-        let match = domains.map { "URL of t contains \"\($0)\"" }.joined(separator: " or ")
-        guard !match.isEmpty else { return }
+    // The gate drawn inside a page, so it moves with the browser window
+    // everywhere, including desktop switches and Mission Control.
+    struct Cover: Equatable {
+        var title: String
+        var detail: String
+        // When the clock reaches zero, in seconds since 1970.
+        var until: Int
+    }
+
+    // Reports per browser whether it ran the in-page cover script. Browsers
+    // run scripts sent by Apple Events only with their "Allow JavaScript
+    // from Apple Events" setting on.
+    var onInPageResult: ((String, Bool) -> Void)?
+
+    // Covers every tab on these domains with the gate, pausing its video and
+    // audio, in each running browser; nil removes the cover.
+    func setCover(_ cover: Cover?, on domains: [String]) {
+        let state = cover.map { c -> String in
+            let fields: [String: Any] = ["title": c.title, "detail": c.detail, "until": c.until * 1000,
+                                         "key": "\(c.title)|\(c.until)", "domains": domains]
+            return (try? JSONSerialization.data(withJSONObject: fields)).flatMap { String(data: $0, encoding: .utf8) } ?? "null"
+        } ?? "{\"domains\":\((try? JSONSerialization.data(withJSONObject: domains)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]")}"
+        let js = Self.escape("(\(Self.coverScript))(\(state))")
         let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
         for id in Self.scripts.keys where running.contains(id) {
             let run = id.hasPrefix("com.apple.Safari") ? "do JavaScript \"\(js)\" in t" : "execute t javascript \"\(js)\""
             let source = """
             tell application id "\(id)"
+                set ok to 0
+                set failed to ""
                 repeat with w in windows
                     repeat with t in tabs of w
-                        if \(match) then \(run)
+                        try
+                            \(run)
+                            set ok to ok + 1
+                        on error m
+                            set failed to m
+                        end try
                     end repeat
                 end repeat
+                return (ok as text) & linefeed & failed
             end tell
             """
             queue.async {
                 var error: NSDictionary?
-                NSAppleScript(source: source)?.executeAndReturnError(&error)
-                if let error { DiagLogMac.log("pause media in \(id) failed: \(error[NSAppleScript.errorMessage] ?? error)") }
+                let lines = (NSAppleScript(source: source)?.executeAndReturnError(&error).stringValue ?? "")
+                    .components(separatedBy: "\n")
+                let ok = (Int(lines.first ?? "") ?? 0) > 0
+                let failed = lines.count > 1 && !lines[1].isEmpty
+                guard ok || failed else { return }
+                Task { @MainActor in self.onInPageResult?(id, ok) }
             }
         }
     }
+
+    // Escapes text for an AppleScript string literal.
+    private static func escape(_ text: String) -> String {
+        text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+    }
+
+    // Runs in a page with the cover state. Acts only on pages whose host is
+    // on one of the domains. Keeps media paused while covered, since keys
+    // still reach the page underneath.
+    private static let coverScript = """
+    function(s){
+      var h=location.hostname;
+      if(!s.domains.some(function(d){return h===d||h.endsWith('.'+d)}))return;
+      var g=document.getElementById('plusone-gate');
+      if(!s.title){if(g){clearInterval(g._t);g.remove()}return}
+      if(!g){g=document.createElement('div');g.id='plusone-gate';g.attachShadow({mode:'open'})}
+      if(!g.isConnected)document.documentElement.appendChild(g);
+      if(g._k===s.key)return;
+      g._k=s.key;clearInterval(g._t);
+      g.style.cssText='all:initial;position:fixed;inset:0;z-index:2147483647';
+      g.shadowRoot.innerHTML='<style>:host{color-scheme:light dark}div.b{position:absolute;inset:0;background:Canvas;color:CanvasText;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:28px;text-align:center;font:15px -apple-system,system-ui,sans-serif}.s{opacity:.6}.t{font-size:22px;font-weight:700}.c{font-size:54px;font-weight:600;font-variant-numeric:tabular-nums}</style><div class=b><div class=s>PlusOne</div><div class=t></div><div class=c></div><div class=s id=d></div></div>';
+      var r=g.shadowRoot;r.querySelector('.t').textContent=s.title;r.getElementById('d').textContent=s.detail;
+      function tick(){
+        document.querySelectorAll('video,audio').forEach(function(m){m.pause()});
+        var n=Math.max(0,Math.ceil((s.until-Date.now())/1000));
+        r.querySelector('.c').textContent=n>=3600?Math.floor(n/3600)+':'+String(Math.floor(n%3600/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0'):Math.floor(n/60)+':'+String(n%60).padStart(2,'0');
+      }
+      tick();g._t=setInterval(tick,500);
+    }
+    """
 }

@@ -129,13 +129,8 @@ struct GateView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private var title: String {
-        switch model.status {
-        case .closed, .countingDown, .open: return "Opening \(model.name)"
-        case .onBreak: return "\(model.name) is on a break"
-        case .allowanceSpent: return "\(model.name) is done for this hour"
-        }
-    }
+    private var title: String { GateText.title(name: model.name, status: model.status) }
+    private var detail: String { GateText.detail(model.status) }
 
     private var remaining: TimeInterval? {
         switch model.status {
@@ -144,9 +139,20 @@ struct GateView: View {
         case .closed, .open: return nil
         }
     }
+}
 
-    private var detail: String {
-        switch model.status {
+// Wording of the gate, shared by the panel and the in-page cover.
+enum GateText {
+    static func title(name: String, status: SiteStatus) -> String {
+        switch status {
+        case .closed, .countingDown, .open: return "Opening \(name)"
+        case .onBreak: return "\(name) is on a break"
+        case .allowanceSpent: return "\(name) is done for this hour"
+        }
+    }
+
+    static func detail(_ status: SiteStatus) -> String {
+        switch status {
         case .closed, .countingDown, .open: return "The page loads when the timer ends."
         case .onBreak: return "You've used it for a while. It opens again when the break ends."
         case .allowanceSpent: return "You've used this hour's allowance. It resets at the top of the hour."
