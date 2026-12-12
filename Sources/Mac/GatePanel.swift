@@ -1,21 +1,21 @@
 import AppKit
 import SwiftUI
 
-// The opening countdown, a break, or a spent allowance, on a cover over
-// the whole screen the browser is on, opaque so the page is
-// not readable behind it, kept below the menu bar so switching apps still
-// works. Shown only while the front browser tab is on a gated site that is
-// not open; hidden the moment another app comes forward.
+// The opening countdown, a break, or a spent allowance, on an opaque cover
+// over the page area of the browser window, so the page is not readable
+// while the toolbar and tabs stay usable. Shown only while the front tab is
+// on a gated site that is not open; hidden the moment another app comes
+// forward.
 @MainActor
 final class GatePanel {
     private var window: NSPanel?
     private let model = GateModel()
 
-    func show(name: String, status: SiteStatus) {
+    func show(name: String, status: SiteStatus, over contentFrame: CGRect?) {
         model.name = name
         model.status = status
         let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
-        guard let frame = screen?.visibleFrame else { return }
+        guard let frame = contentFrame ?? screen?.visibleFrame else { return }
         if window == nil {
             let window = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
                                  backing: .buffered, defer: false)
@@ -24,6 +24,7 @@ final class GatePanel {
             window.backgroundColor = .windowBackgroundColor
             window.hasShadow = false
             window.collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
+            window.isMovable = false
             window.contentView = NSHostingView(rootView: GateView(model: model))
             self.window = window
         }

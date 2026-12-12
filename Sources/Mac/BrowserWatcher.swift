@@ -22,6 +22,15 @@ final class BrowserWatcher {
     struct Front: Equatable {
         var bundleId: String
         var host: String
+        // The browser window's page area in screen coordinates (origin at
+        // the bottom left, as AppKit uses), below its toolbar and tabs.
+        var contentFrame: CGRect?
+    }
+
+    // Height of the browser's toolbar, tab bar and bookmarks bar, which the
+    // gate leaves uncovered so tabs stay usable.
+    private static func toolbarHeight(_ bundleId: String) -> CGFloat {
+        bundleId.hasPrefix("com.apple.Safari") ? 116 : 88
     }
 
     private var timer: Timer?
@@ -55,18 +64,39 @@ final class BrowserWatcher {
             onFront?(nil)
             return
         }
-        let source = "tell application id \"\(id)\" to get \(script)"
+        // Front tab address, then the front window's bounds as left, top,
+        // right, bottom with the origin at the top left of the main screen.
+        let source = """
+        tell application id "\(id)"
+            set b to bounds of front window
+            return (get \(script)) & linefeed & (item 1 of b) & "," & (item 2 of b) & "," & (item 3 of b) & "," & (item 4 of b)
+        end tell
+        """
+        let toolbar = Self.toolbarHeight(id)
         queue.async {
             var error: NSDictionary?
-            let url = NSAppleScript(source: source)?.executeAndReturnError(&error).stringValue
-            let host = url.flatMap { URL(string: $0)?.host?.lowercased() }
+            let lines = (NSAppleScript(source: source)?.executeAndReturnError(&error).stringValue ?? "")
+                .components(separatedBy: "\n")
+            let host = lines.first.flatMap { URL(string: $0)?.host?.lowercased() }
+            let frame = lines.count > 1 ? Self.contentFrame(bounds: lines[1], toolbar: toolbar) : nil
             Task { @MainActor in
                 // Drop a reply that a newer poll or an app switch overtook.
                 guard current == self.generation,
                       NSWorkspace.shared.frontmostApplication?.bundleIdentifier == id else { return }
-                self.onFront?(host.map { Front(bundleId: id, host: $0) })
+                self.onFront?(host.map { Front(bundleId: id, host: $0, contentFrame: frame) })
             }
         }
+    }
+
+    // AppleScript bounds have their origin at the top left of the main
+    // screen; AppKit frames have theirs at the bottom left.
+    private static func contentFrame(bounds: String, toolbar: CGFloat) -> CGRect? {
+        let n = bounds.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+        guard n.count == 4, let mainHeight = NSScreen.screens.first?.frame.height else { return nil }
+        let (left, top, right, bottom) = (n[0], n[1], n[2], n[3])
+        let height = bottom - top - toolbar
+        guard right > left, height > 0 else { return nil }
+        return CGRect(x: left, y: mainHeight - bottom, width: right - left, height: height)
     }
 
     // Reloads the front tab of a browser, so a page the filter cut off loads
