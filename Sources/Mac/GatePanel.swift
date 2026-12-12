@@ -27,7 +27,10 @@ final class GatePanel {
             window.isOpaque = true
             window.backgroundColor = .windowBackgroundColor
             window.hasShadow = false
-            window.collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
+            // Stays on the desktop it was shown on, so it slides away with
+            // the browser when switching desktops instead of floating over
+            // the transition.
+            window.collectionBehavior = [.managed, .fullScreenAuxiliary]
             window.isMovable = false
             window.contentView = NSHostingView(rootView: GateView(model: model))
             self.window = window
