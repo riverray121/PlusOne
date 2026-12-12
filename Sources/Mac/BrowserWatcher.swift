@@ -21,6 +21,7 @@ final class BrowserWatcher {
 
     struct Front: Equatable {
         var bundleId: String
+        // Empty for a page without a host, such as Safari's Start Page.
         var host: String
         // The browser window's page area in screen coordinates (origin at
         // the bottom left, as AppKit uses), below its toolbar and tabs.
@@ -80,13 +81,13 @@ final class BrowserWatcher {
             var error: NSDictionary?
             let lines = (NSAppleScript(source: source)?.executeAndReturnError(&error).stringValue ?? "")
                 .components(separatedBy: "\n")
-            let host = lines.first.flatMap { URL(string: $0)?.host?.lowercased() }
+            let host = lines.first.flatMap { URL(string: $0)?.host?.lowercased() } ?? ""
             let frame = lines.count > 1 ? Self.contentFrame(bounds: lines[1], toolbar: toolbar) : nil
             Task { @MainActor in
                 // Drop a reply that a newer poll or an app switch overtook.
                 guard current == self.generation,
                       NSWorkspace.shared.frontmostApplication?.bundleIdentifier == id else { return }
-                self.onFront?(host.map { Front(bundleId: id, host: $0, contentFrame: frame, pid: pid, toolbarHeight: toolbar) })
+                self.onFront?(Front(bundleId: id, host: host, contentFrame: frame, pid: pid, toolbarHeight: toolbar))
             }
         }
     }
