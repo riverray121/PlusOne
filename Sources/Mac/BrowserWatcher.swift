@@ -102,6 +102,20 @@ final class BrowserWatcher {
         return CGRect(x: left, y: mainHeight - bottom, width: right - left, height: height)
     }
 
+    static func isBrowser(_ bundleId: String?) -> Bool {
+        bundleId.map { scripts[$0] != nil } ?? false
+    }
+
+    // Sends the front tab of a browser to an address.
+    func open(_ url: String, in bundleId: String) {
+        guard let script = Self.scripts[bundleId] else { return }
+        let source = "tell application id \"\(bundleId)\" to set \(script) to \"\(url)\""
+        queue.async {
+            var error: NSDictionary?
+            NSAppleScript(source: source)?.executeAndReturnError(&error)
+        }
+    }
+
     // Reloads the front tab of a browser, so a page the filter cut off loads
     // once its site opens.
     func reloadFrontTab(of bundleId: String) {

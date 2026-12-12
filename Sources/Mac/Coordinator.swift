@@ -14,6 +14,10 @@ final class Coordinator {
     private var tick: Timer?
     // Browser whose front tab was held at the gate, reloaded when it opens.
     private var heldBrowser: String?
+    // A site the filter refused while a browser was in front. A refused page
+    // never commits, so the front tab still shows the previous address; the
+    // gate shows for this site and the tab is sent to it once it opens.
+    private var pending: (rule: SiteRule, bundleId: String)?
 
     func start() {
         filter.onBlocked = { [weak self] id in self?.blocked(siteId: id) }
@@ -43,14 +47,34 @@ final class Coordinator {
     private func blocked(siteId: String) {
         guard let rule = store.rules.first(where: { $0.id.uuidString == siteId }) else { return }
         if store.status(of: rule) == .closed { store.startCountdown(siteId: rule.id) }
+        let front = NSWorkspace.shared.frontmostApplication
+        if let id = front?.bundleIdentifier, BrowserWatcher.isBrowser(id), let pid = front?.processIdentifier {
+            pending = (rule, id)
+            panel.show(name: rule.name, status: store.status(of: rule), over: nil,
+                       pid: pid, toolbar: BrowserWatcher.toolbarHeight(id))
+        }
     }
 
     private func frontChanged(_ front: BrowserWatcher.Front?) {
+        if let pending, front.map({ rule(for: $0.host) == nil && $0.bundleId == pending.bundleId }) ?? false {
+            let status = store.status(of: pending.rule)
+            if status.allowsUse {
+                self.pending = nil
+                panel.hide()
+                watcher.open("https://\(pending.rule.domains.first ?? "")", in: pending.bundleId)
+            } else if let front {
+                panel.show(name: pending.rule.name, status: status, over: front.contentFrame,
+                           pid: front.pid, toolbar: front.toolbarHeight)
+            }
+            return
+        }
         guard let front, let rule = rule(for: front.host) else {
             panel.hide()
             heldBrowser = nil
+            pending = nil
             return
         }
+        pending = nil
         if store.status(of: rule) == .closed { store.startCountdown(siteId: rule.id) }
         let status = store.status(of: rule)
         if status.allowsUse {
