@@ -37,7 +37,7 @@ final class GatePanel {
         }
         guard let window else { return }
         if window.frame != frame { window.setFrame(frame, display: true) }
-        if !window.isVisible { window.orderFrontRegardless() }
+        if !window.isVisible, !Self.missionControlOpen() { window.orderFrontRegardless() }
         // Track the browser window while it moves or resizes.
         if follow == nil {
             follow = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
@@ -54,10 +54,32 @@ final class GatePanel {
     }
 
     private func track() {
-        guard let followed, let window,
-              let frame = Self.frontWindowContent(pid: followed.pid, toolbar: followed.toolbar),
+        guard let followed, let window else { return }
+        // Mission Control shows windows as thumbnails; the gate would sit
+        // apart from the browser's, so it steps aside until it closes.
+        if Self.missionControlOpen() {
+            if window.isVisible { window.orderOut(nil) }
+            return
+        }
+        if !window.isVisible { window.orderFrontRegardless() }
+        guard let frame = Self.frontWindowContent(pid: followed.pid, toolbar: followed.toolbar),
               window.frame != frame else { return }
         window.setFrame(frame, display: true)
+    }
+
+    // Mission Control covers a whole screen with a Dock window at layer 20,
+    // the Dock's own level, so the size tells it apart from the Dock.
+    private static func missionControlOpen() -> Bool {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]
+        else { return false }
+        let screens = NSScreen.screens.map(\.frame.size)
+        return list.contains { info in
+            guard (info[kCGWindowOwnerName as String] as? String) == "Dock",
+                  ((info[kCGWindowLayer as String] as? Int) ?? 0) >= 20,
+                  let bounds = info[kCGWindowBounds as String] as? [String: CGFloat],
+                  let w = bounds["Width"], let h = bounds["Height"] else { return false }
+            return screens.contains { $0.width == w && $0.height == h }
+        }
     }
 
     // The page area of the process's frontmost normal window, from the window

@@ -128,19 +128,55 @@ final class BrowserWatcher {
         }
     }
 
-    // Reloads the front tab of a browser, so a page the filter cut off loads
-    // once its site opens.
-    func reloadFrontTab(of bundleId: String) {
+    // Reloads the front tab of a browser when it shows the browser's error
+    // page, which a load refused by the filter leaves behind. A page that
+    // loaded stays as it is, so a video keeps its place.
+    func reloadFrontTabIfFailed(of bundleId: String) {
         guard let script = Self.scripts[bundleId] else { return }
+        let title = bundleId.hasPrefix("com.apple.Safari") ? "name of current tab of front window" : "title of active tab of front window"
         let source = """
         tell application id "\(bundleId)"
             set u to (get \(script))
-            set \(script) to u
+            return u & linefeed & (get \(title))
         end tell
         """
         queue.async {
             var error: NSDictionary?
-            NSAppleScript(source: source)?.executeAndReturnError(&error)
+            let lines = (NSAppleScript(source: source)?.executeAndReturnError(&error).stringValue ?? "")
+                .components(separatedBy: "\n")
+            guard lines.count > 1, let host = URL(string: lines[0])?.host else { return }
+            // Safari titles its error page this way; Chromium titles it with the host.
+            let title = lines[1]
+            guard title == "Failed to open page" || title == host || title.isEmpty else { return }
+            let reload = "tell application id \"\(bundleId)\" to set \(script) to \"\(lines[0])\""
+            NSAppleScript(source: reload)?.executeAndReturnError(&error)
+        }
+    }
+
+    // Pauses video and audio in every tab on these domains, in each running
+    // browser. Needs the browser's "Allow JavaScript from Apple Events"
+    // setting; without it the browser refuses and nothing happens.
+    func pauseMedia(on domains: [String]) {
+        let js = "document.querySelectorAll('video,audio').forEach(function(m){m.pause()})"
+        let match = domains.map { "URL of t contains \"\($0)\"" }.joined(separator: " or ")
+        guard !match.isEmpty else { return }
+        let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+        for id in Self.scripts.keys where running.contains(id) {
+            let run = id.hasPrefix("com.apple.Safari") ? "do JavaScript \"\(js)\" in t" : "execute t javascript \"\(js)\""
+            let source = """
+            tell application id "\(id)"
+                repeat with w in windows
+                    repeat with t in tabs of w
+                        if \(match) then \(run)
+                    end repeat
+                end repeat
+            end tell
+            """
+            queue.async {
+                var error: NSDictionary?
+                NSAppleScript(source: source)?.executeAndReturnError(&error)
+                if let error { DiagLogMac.log("pause media in \(id) failed: \(error[NSAppleScript.errorMessage] ?? error)") }
+            }
         }
     }
 }

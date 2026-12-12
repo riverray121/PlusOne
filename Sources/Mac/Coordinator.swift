@@ -12,7 +12,8 @@ final class Coordinator {
     private let watcher = BrowserWatcher()
     private let panel = GatePanel()
     private var tick: Timer?
-    // Browser whose front tab was held at the gate, reloaded when it opens.
+    // Browser whose front tab was held at the gate, reloaded when it opens
+    // if the tab shows an error page.
     private var heldBrowser: String?
     // A site the filter refused while a browser was in front. A refused page
     // never commits, so the front tab still shows the previous address; the
@@ -21,6 +22,9 @@ final class Coordinator {
     private var pending: (rule: SiteRule, tab: BrowserWatcher.Front)?
     // The last front browser tab the watcher reported.
     private var lastFront: BrowserWatcher.Front?
+    // Whether each site allowed use at the last policy push, to pause its
+    // media the moment it closes.
+    private var wasOpen: [UUID: Bool] = [:]
 
     func start() {
         filter.onBlocked = { [weak self] id in self?.blocked(siteId: id) }
@@ -38,8 +42,10 @@ final class Coordinator {
     private func pushPolicy() {
         let now = Date()
         filter.push(FilterPolicy(sites: store.rules.map { rule in
-            FilterPolicy.Site(id: rule.id.uuidString, name: rule.name, domains: rule.domains,
-                              open: store.status(of: rule, at: now).allowsUse)
+            let open = store.status(of: rule, at: now).allowsUse
+            if wasOpen[rule.id] == true, !open { watcher.pauseMedia(on: rule.domains) }
+            wasOpen[rule.id] = open
+            return FilterPolicy.Site(id: rule.id.uuidString, name: rule.name, domains: rule.domains, open: open)
         }))
     }
 
@@ -90,7 +96,7 @@ final class Coordinator {
             panel.hide()
             if heldBrowser == front.bundleId {
                 heldBrowser = nil
-                watcher.reloadFrontTab(of: front.bundleId)
+                watcher.reloadFrontTabIfFailed(of: front.bundleId)
             }
         } else {
             heldBrowser = front.bundleId
