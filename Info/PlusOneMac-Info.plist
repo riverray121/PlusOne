@@ -33,5 +33,7 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>PlusOne reads the address of your browser's front tab to count time on the sites you've limited, and reloads a page once its countdown ends.</string>
 </dict>
 </plist>

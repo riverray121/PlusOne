@@ -20,7 +20,8 @@ Only the ACTIVE milestone is current; ignore shipped ones unless asked.
 - Generate project: `xcodegen generate`
 - Build: `xcodebuild -project PlusOne.xcodeproj -scheme PlusOne -destination 'generic/platform=iOS' build`
 - Build (sim): `xcodebuild -project PlusOne.xcodeproj -scheme PlusOne -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.5' build`
-- Test: `xcodebuild test -project PlusOne.xcodeproj -scheme PlusOne -destination 'platform=iOS Simulator,name=iPhone 17 Pro'`
+- Test: `xcodebuild test -project PlusOne.xcodeproj -scheme PlusOne -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
+- Test (Mac): `xcodebuild test -project PlusOne.xcodeproj -scheme PlusOneMacTests -destination 'platform=macOS'``
   (unit tests in `Tests/`: shield plan, break windows, anti-tamper gate,
   unlock gates, face decision, depth metrics, formatting; no device needed)
 - Run: from Xcode, on a physical iPhone (Screen Time APIs do not work in the simulator)

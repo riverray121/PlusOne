@@ -14,7 +14,7 @@ struct PlusOneMacApp: App {
             MenuContent()
                 .environmentObject(store)
         } label: {
-            Image(systemName: store.safariExtensionEnabled == false ? "exclamationmark.triangle.fill" : "person.2.fill")
+            Image(systemName: FilterController.shared.status == .on ? "person.2.fill" : "exclamationmark.triangle.fill")
         }
         .menuBarExtraStyle(.window)
 
@@ -29,6 +29,7 @@ struct PlusOneMacApp: App {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let server = LocalServer()
+    private var coordinator: Coordinator?
 
     // Opens at login. Quitting does not lift any rule: the extension keeps
     // gated sites closed while the app is unreachable, and its gate page
@@ -39,19 +40,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         try? SMAppService.agent(plistName: "com.riverray.PlusOneMac.agent.plist").unregister()
         if SMAppService.mainApp.status != .enabled { try? SMAppService.mainApp.register() }
         server.start()
+        Task { @MainActor in
+            let coordinator = Coordinator()
+            coordinator.start()
+            self.coordinator = coordinator
+        }
     }
 }
 
 // The menu-bar panel: each site's state, and the way into settings.
 struct MenuContent: View {
     @EnvironmentObject private var store: SiteStore
+    @ObservedObject private var filter = FilterController.shared
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("PlusOne")
                 .font(.headline)
-            if store.safariExtensionEnabled == false {
+            filterStatus
+            if store.safariExtensionEnabled == false, filter.status != .on {
                 VStack(alignment: .leading, spacing: 6) {
                     Label("The Safari extension is off, so Safari isn't blocked.", systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
@@ -82,6 +90,33 @@ struct MenuContent: View {
         }
         .padding(14)
         .frame(width: 260)
+    }
+
+    @ViewBuilder private var filterStatus: some View {
+        switch filter.status {
+        case .on, .unknown:
+            EmptyView()
+        case .needsApproval:
+            VStack(alignment: .leading, spacing: 6) {
+                Label("Allow the PlusOne filter in System Settings to block sites in every browser.", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .font(.callout)
+                Button("Open System Settings") {
+                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension")!)
+                }
+            }
+        case .off:
+            VStack(alignment: .leading, spacing: 6) {
+                Label("The PlusOne filter is off, so sites aren't blocked.", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .font(.callout)
+                Button("Turn It On") { filter.activate() }
+            }
+        case .failed(let message):
+            Label("The PlusOne filter couldn't start: \(message)", systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+                .font(.callout)
+        }
     }
 
     private func statusText(_ rule: SiteRule) -> String {

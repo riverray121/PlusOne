@@ -11,7 +11,7 @@ KEYID=$(basename "$KEYFILE" .p8 | sed 's/AuthKey_//')
 xcodegen generate >/dev/null
 rm -rf build/PlusOneMac.xcarchive build/PlusOneMac-export
 xcodebuild archive -project PlusOne.xcodeproj -scheme PlusOneMac -configuration Release \
-  -destination 'generic/platform=macOS' -archivePath build/PlusOneMac.xcarchive -allowProvisioningUpdates -quiet
+  -destination 'generic/platform=macOS' -archivePath build/PlusOneMac.xcarchive -allowProvisioningUpdates -allowProvisioningDeviceRegistration -quiet
 cat > build/ExportOptions-DeveloperID.plist <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

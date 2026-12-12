@@ -171,12 +171,19 @@ targets:
       - Sources/Mac
       - Sources/MacShared
       - MacResources
+    # Not sandboxed: the app reads the front browser tab through Apple
+    # Events and installs the network filter system extension. The filter
+    # entitlement is the development value; a Developer ID export rewrites it
+    # to content-filter-provider-systemextension.
     entitlements:
       path: Entitlements/PlusOneMac.entitlements
       properties:
-        com.apple.security.app-sandbox: true
-        # The browser extensions reach the app on 127.0.0.1.
-        com.apple.security.network.server: true
+        com.apple.security.automation.apple-events: true
+        com.apple.developer.system-extension.install: true
+        com.apple.developer.networking.networkextension:
+          - content-filter-provider
+        com.apple.security.application-groups:
+          - 76DJ96729W.com.riverray.plusone.mac
     info:
       path: Info/PlusOneMac-Info.plist
       properties:
@@ -185,12 +192,52 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         # Menu-bar only: no Dock icon.
         LSUIElement: true
+        NSAppleEventsUsageDescription: "PlusOne reads the address of your browser's front tab to count time on the sites you've limited, and reloads a page once its countdown ends."
         # The extension's gate page opens the app with plusone://open.
         CFBundleURLTypes:
           - CFBundleURLName: com.riverray.PlusOneMac
             CFBundleURLSchemes: [plusone]
     dependencies:
       - target: PlusOneSafariExtension
+      - target: PlusOneFilter
+
+  # Network filter: blocks gated sites in every browser and app.
+  PlusOneFilter:
+    type: system-extension
+    platform: macOS
+    deploymentTarget: "14.0"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.riverray.PlusOneMac.Filter
+        # macOS finds a system extension by a bundle named after its identifier.
+        PRODUCT_NAME: com.riverray.PlusOneMac.Filter
+        PRODUCT_MODULE_NAME: PlusOneFilter
+        ENABLE_HARDENED_RUNTIME: YES
+    sources:
+      - Sources/MacFilter
+      - Sources/MacShared/FilterPolicy.swift
+      - Sources/MacShared/SiteRule.swift
+      - Sources/MacShared/TLSServerName.swift
+    entitlements:
+      path: Entitlements/PlusOneFilter.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.developer.networking.networkextension:
+          - content-filter-provider
+        com.apple.security.application-groups:
+          - 76DJ96729W.com.riverray.plusone.mac
+    info:
+      path: Info/PlusOneFilter-Info.plist
+      properties:
+        CFBundleDisplayName: PlusOne Filter
+        CFBundlePackageType: SYSX
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSSystemExtensionUsageDescription: "Blocks the sites you've limited in every browser while they're closed."
+        NetworkExtension:
+          NEMachServiceName: 76DJ96729W.com.riverray.plusone.mac.filter
+          NEProviderClasses:
+            com.apple.networkextension.filter-data: $(PRODUCT_MODULE_NAME).FilterDataProvider
 
   PlusOneSafariExtension:
     type: app-extension
@@ -267,6 +314,10 @@ schemes:
         PlusOneMac: all
     run:
       config: Debug
+  PlusOneMacTests:
+    build:
+      targets:
+        PlusOneMacTests: all
     test:
       config: Debug
       targets:
