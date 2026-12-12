@@ -33,6 +33,8 @@ final class BrowserWatcher {
         var host: String
         // Identifies the tab within its browser.
         var tab: String = ""
+        // Whether the in-page gate covers the tab.
+        var covered = false
         // The browser window's page area in screen coordinates (origin at
         // the bottom left, as AppKit uses), below its toolbar and tabs.
         var contentFrame: CGRect?
@@ -82,7 +84,11 @@ final class BrowserWatcher {
         let source = """
         tell application id "\(id)"
             set b to bounds of front window
-            return (get \(script)) & linefeed & (item 1 of b) & "," & (item 2 of b) & "," & (item 3 of b) & "," & (item 4 of b) & linefeed & \(Self.tabScript(id))
+            set c to "false"
+            try
+                set c to (\(Self.frontJS(id, "!!document.getElementById('plusone-gate')"))) as text
+            end try
+            return (get \(script)) & linefeed & (item 1 of b) & "," & (item 2 of b) & "," & (item 3 of b) & "," & (item 4 of b) & linefeed & \(Self.tabScript(id)) & linefeed & c
         end tell
         """
         let toolbar = Self.toolbarHeight(id)
@@ -94,11 +100,12 @@ final class BrowserWatcher {
             let host = lines.first.flatMap { URL(string: $0)?.host?.lowercased() } ?? ""
             let frame = lines.count > 1 ? Self.contentFrame(bounds: lines[1], toolbar: toolbar) : nil
             let tab = lines.count > 2 ? lines[2] : ""
+            let covered = lines.count > 3 && lines[3] == "true"
             Task { @MainActor in
                 // Drop a reply that a newer poll or an app switch overtook.
                 guard current == self.generation,
                       NSWorkspace.shared.frontmostApplication?.bundleIdentifier == id else { return }
-                self.onFront?(Front(bundleId: id, host: host, tab: tab, contentFrame: frame, pid: pid, toolbarHeight: toolbar))
+                self.onFront?(Front(bundleId: id, host: host, tab: tab, covered: covered, contentFrame: frame, pid: pid, toolbarHeight: toolbar))
             }
         }
     }
@@ -126,6 +133,13 @@ final class BrowserWatcher {
             var error: NSDictionary?
             NSAppleScript(source: source)?.executeAndReturnError(&error)
         }
+    }
+
+    // Runs a script in the front tab, inside a tell block for the browser.
+    private static func frontJS(_ bundleId: String, _ js: String) -> String {
+        bundleId.hasPrefix("com.apple.Safari")
+            ? "do JavaScript \"\(js)\" in current tab of front window"
+            : "execute active tab of front window javascript \"\(js)\""
     }
 
     // Reloads the front tab of a browser when it shows the browser's error
@@ -162,13 +176,11 @@ final class BrowserWatcher {
         var until: Int
     }
 
-    // Reports per browser whether it ran the in-page cover script. Browsers
-    // run scripts sent by Apple Events only with their "Allow JavaScript
-    // from Apple Events" setting on.
-    var onInPageResult: ((String, Bool) -> Void)?
-
     // Covers every tab on these domains with the gate, pausing its video and
-    // audio, in each running browser; nil removes the cover.
+    // audio, in each running browser; nil removes the cover. Browsers run
+    // scripts sent by Apple Events only with their "Allow JavaScript from
+    // Apple Events" setting on, and never in their own pages, such as an
+    // error page.
     func setCover(_ cover: Cover?, on domains: [String]) {
         let state = cover.map { c -> String in
             let fields: [String: Any] = ["title": c.title, "detail": c.detail, "until": c.until * 1000,
@@ -181,29 +193,18 @@ final class BrowserWatcher {
             let run = id.hasPrefix("com.apple.Safari") ? "do JavaScript \"\(js)\" in t" : "execute t javascript \"\(js)\""
             let source = """
             tell application id "\(id)"
-                set ok to 0
-                set failed to ""
                 repeat with w in windows
                     repeat with t in tabs of w
                         try
                             \(run)
-                            set ok to ok + 1
-                        on error m
-                            set failed to m
                         end try
                     end repeat
                 end repeat
-                return (ok as text) & linefeed & failed
             end tell
             """
             queue.async {
                 var error: NSDictionary?
-                let lines = (NSAppleScript(source: source)?.executeAndReturnError(&error).stringValue ?? "")
-                    .components(separatedBy: "\n")
-                let ok = (Int(lines.first ?? "") ?? 0) > 0
-                let failed = lines.count > 1 && !lines[1].isEmpty
-                guard ok || failed else { return }
-                Task { @MainActor in self.onInPageResult?(id, ok) }
+                NSAppleScript(source: source)?.executeAndReturnError(&error)
             }
         }
     }

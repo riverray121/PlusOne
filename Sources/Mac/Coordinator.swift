@@ -15,24 +15,24 @@ final class Coordinator {
     // Browser whose front tab was held at the gate, reloaded when it opens
     // if the tab shows an error page.
     private var heldBrowser: String?
-    // A site the filter refused while a browser was in front. A refused page
-    // never commits, so the front tab still shows the previous address; the
-    // gate shows for this site whenever that tab is in front, and the tab is
-    // sent to the site once it opens.
+    // A site the filter refused while the front tab had no page, as when
+    // the site is typed into a new tab. A refused page never commits, so the
+    // tab stays empty; the gate shows for this site whenever that tab is in
+    // front, and the tab is sent to the site once it opens. Refusals while a
+    // page is up come from that page or from background tabs.
     private var pending: (rule: SiteRule, tab: BrowserWatcher.Front)?
     // The last front browser tab the watcher reported.
     private var lastFront: BrowserWatcher.Front?
     // The in-page cover last sent for each site, nil while it is open.
     private var covers: [UUID: BrowserWatcher.Cover] = [:]
-    // Browsers that run the in-page cover; the panel stands in for the rest.
-    private var inPage: [String: Bool] = [:]
+    // When a cover was last sent for a front tab it did not cover yet.
+    private var lastCoverRetry = Date.distantPast
     private var ticks = 0
 
     func start() {
         filter.onBlocked = { [weak self] id in self?.blocked(siteId: id) }
         filter.activate()
         watcher.onFront = { [weak self] front in self?.frontChanged(front) }
-        watcher.onInPageResult = { [weak self] id, ok in self?.inPage[id] = ok }
         watcher.start()
         // Clears covers a previous run left in pages; closed sites get theirs
         // back on the first policy push.
@@ -88,7 +88,7 @@ final class Coordinator {
         if store.status(of: rule) == .closed { store.startCountdown(siteId: rule.id) }
         let front = NSWorkspace.shared.frontmostApplication
         if let id = front?.bundleIdentifier, BrowserWatcher.isBrowser(id), let pid = front?.processIdentifier,
-           let tab = lastFront, tab.bundleId == id, self.rule(for: tab.host) == nil {
+           let tab = lastFront, tab.bundleId == id, tab.host.isEmpty {
             pending = (rule, tab)
             panel.show(name: rule.name, status: store.status(of: rule), over: nil,
                        pid: pid, toolbar: BrowserWatcher.toolbarHeight(id))
@@ -130,11 +130,17 @@ final class Coordinator {
             }
         } else {
             heldBrowser = front.bundleId
-            if inPage[front.bundleId] == true {
+            if front.covered {
                 panel.hide()
             } else {
+                // The panel stands in until the cover lands, or for a page the
+                // browser runs no scripts in.
                 panel.show(name: rule.name, status: status, over: front.contentFrame,
                            pid: front.pid, toolbar: front.toolbarHeight)
+                if let cover = covers[rule.id], Date().timeIntervalSince(lastCoverRetry) > 2 {
+                    lastCoverRetry = Date()
+                    watcher.setCover(cover, on: rule.domains)
+                }
             }
         }
         pushPolicy()
