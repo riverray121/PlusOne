@@ -85,10 +85,14 @@ final class Coordinator {
 
     private func blocked(siteId: String) {
         guard let rule = store.rules.first(where: { $0.id.uuidString == siteId }) else { return }
-        if store.status(of: rule) == .closed { store.startCountdown(siteId: rule.id) }
+        if store.status(of: rule) == .closed {
+            DiagLogMac.log("filter blocked \(rule.name); countdown starts")
+            store.startCountdown(siteId: rule.id)
+        }
         let front = NSWorkspace.shared.frontmostApplication
         if let id = front?.bundleIdentifier, BrowserWatcher.isBrowser(id), let pid = front?.processIdentifier,
            let tab = lastFront, tab.bundleId == id, tab.host.isEmpty {
+            if pending?.tab.tab != tab.tab { DiagLogMac.log("holding an empty tab for \(rule.name)") }
             pending = (rule, tab)
             panel.show(name: rule.name, status: store.status(of: rule), over: nil,
                        pid: pid, toolbar: BrowserWatcher.toolbarHeight(id))

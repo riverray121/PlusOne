@@ -22,6 +22,7 @@ final class FilterController: NSObject, ObservableObject {
 
     private var connection: NSXPCConnection?
     private var lastPushed: FilterPolicy?
+    private var lastPushedAt = Date.distantPast
     // Called when the filter dropped a connection to a closed site.
     var onBlocked: ((String) -> Void)?
 
@@ -91,16 +92,26 @@ final class FilterController: NSObject, ObservableObject {
                 self?.lastPushed = nil
             }
         }
+        // The filter restarted or dropped the link; the next push reaches it
+        // over a fresh connection.
+        connection.interruptionHandler = { [weak self] in
+            Task { @MainActor in
+                DiagLogMac.log("filter connection interrupted")
+                self?.lastPushed = nil
+            }
+        }
         connection.resume()
         self.connection = connection
         lastPushed = nil
     }
 
-    // Sends the policy when it differs from the last one the filter accepted.
+    // Sends the policy when it differs from the last one the filter accepted,
+    // and every few seconds regardless, which also tells the filter where to
+    // send its reports.
     func push(_ policy: FilterPolicy) {
         guard status == .on else { return }
         if connection == nil { connect() }
-        guard policy != lastPushed, let connection,
+        guard policy != lastPushed || Date().timeIntervalSince(lastPushedAt) > 5, let connection,
               let data = try? JSONEncoder().encode(policy) else { return }
         let proxy = connection.remoteObjectProxyWithErrorHandler { error in
             Task { @MainActor in
@@ -109,7 +120,13 @@ final class FilterController: NSObject, ObservableObject {
             }
         } as? FilterControl
         proxy?.update(policy: data) { accepted in
-            Task { @MainActor in if accepted { self.lastPushed = policy } }
+            Task { @MainActor in
+                if accepted {
+                    if self.lastPushed == nil { DiagLogMac.log("filter accepted the policy") }
+                    self.lastPushed = policy
+                    self.lastPushedAt = Date()
+                }
+            }
         }
     }
 }

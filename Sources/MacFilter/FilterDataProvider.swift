@@ -125,6 +125,8 @@ final class PolicyStore: NSObject, NSXPCListenerDelegate, FilterControl {
         guard let policy = try? JSONDecoder().decode(FilterPolicy.self, from: data) else { return reply(false) }
         lock.lock()
         current = policy
+        // The sender is the app; reports go back over its latest connection.
+        if let sender = NSXPCConnection.current() { app = sender }
         lock.unlock()
         UserDefaults.standard.set(data, forKey: Self.key)
         reply(true)
