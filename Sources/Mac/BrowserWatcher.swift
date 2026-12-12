@@ -1,12 +1,12 @@
 import AppKit
 import Foundation
 
-// Reads the address of the front tab of the front browser every couple of
-// seconds through Apple Events, so use is counted without any browser
-// extension. macOS asks once per browser for permission to control it.
+// Reads the address of the front tab of the front browser twice a second
+// through Apple Events, so use is counted without any browser extension.
+// macOS asks once per browser for permission to control it.
 @MainActor
 final class BrowserWatcher {
-    // Front-tab script per browser. Chromium browsers share one dictionary.
+    // Front-tab address script per browser. Chromium browsers share one dictionary.
     private static let scripts: [String: String] = {
         let chromium = "URL of active tab of front window"
         var scripts = ["com.apple.Safari": "URL of current tab of front window",
@@ -19,10 +19,20 @@ final class BrowserWatcher {
         return scripts
     }()
 
+    // Script naming the front tab. Safari tabs have no id, so its tab is the
+    // window id and the tab's position, which holds while tabs stay put.
+    private static func tabScript(_ bundleId: String) -> String {
+        bundleId.hasPrefix("com.apple.Safari")
+            ? "((id of front window) as text) & \":\" & ((index of current tab of front window) as text)"
+            : "(id of active tab of front window) as text"
+    }
+
     struct Front: Equatable {
         var bundleId: String
         // Empty for a page without a host, such as Safari's Start Page.
         var host: String
+        // Identifies the tab within its browser.
+        var tab: String = ""
         // The browser window's page area in screen coordinates (origin at
         // the bottom left, as AppKit uses), below its toolbar and tabs.
         var contentFrame: CGRect?
@@ -45,7 +55,7 @@ final class BrowserWatcher {
     var onFront: ((Front?) -> Void)?
 
     func start() {
-        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.poll() }
         }
         // Re-read as soon as another app comes forward, so the gate hides
@@ -72,7 +82,7 @@ final class BrowserWatcher {
         let source = """
         tell application id "\(id)"
             set b to bounds of front window
-            return (get \(script)) & linefeed & (item 1 of b) & "," & (item 2 of b) & "," & (item 3 of b) & "," & (item 4 of b)
+            return (get \(script)) & linefeed & (item 1 of b) & "," & (item 2 of b) & "," & (item 3 of b) & "," & (item 4 of b) & linefeed & \(Self.tabScript(id))
         end tell
         """
         let toolbar = Self.toolbarHeight(id)
@@ -83,11 +93,12 @@ final class BrowserWatcher {
                 .components(separatedBy: "\n")
             let host = lines.first.flatMap { URL(string: $0)?.host?.lowercased() } ?? ""
             let frame = lines.count > 1 ? Self.contentFrame(bounds: lines[1], toolbar: toolbar) : nil
+            let tab = lines.count > 2 ? lines[2] : ""
             Task { @MainActor in
                 // Drop a reply that a newer poll or an app switch overtook.
                 guard current == self.generation,
                       NSWorkspace.shared.frontmostApplication?.bundleIdentifier == id else { return }
-                self.onFront?(Front(bundleId: id, host: host, contentFrame: frame, pid: pid, toolbarHeight: toolbar))
+                self.onFront?(Front(bundleId: id, host: host, tab: tab, contentFrame: frame, pid: pid, toolbarHeight: toolbar))
             }
         }
     }
