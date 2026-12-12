@@ -11,11 +11,15 @@ final class GatePanel {
     private var window: NSPanel?
     private let model = GateModel()
 
-    func show(name: String, status: SiteStatus, over contentFrame: CGRect?) {
+    private var follow: Timer?
+    private var followed: (pid: pid_t, toolbar: CGFloat)?
+
+    func show(name: String, status: SiteStatus, over contentFrame: CGRect?, pid: pid_t, toolbar: CGFloat) {
         model.name = name
         model.status = status
+        followed = (pid, toolbar)
         let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
-        guard let frame = contentFrame ?? screen?.visibleFrame else { return }
+        guard let frame = Self.frontWindowContent(pid: pid, toolbar: toolbar) ?? contentFrame ?? screen?.visibleFrame else { return }
         if window == nil {
             let window = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
                                  backing: .buffered, defer: false)
@@ -31,10 +35,44 @@ final class GatePanel {
         guard let window else { return }
         if window.frame != frame { window.setFrame(frame, display: true) }
         if !window.isVisible { window.orderFrontRegardless() }
+        // Track the browser window while it moves or resizes.
+        if follow == nil {
+            follow = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
+                Task { @MainActor in self?.track() }
+            }
+        }
     }
 
     func hide() {
         window?.orderOut(nil)
+        follow?.invalidate()
+        follow = nil
+        followed = nil
+    }
+
+    private func track() {
+        guard let followed, let window,
+              let frame = Self.frontWindowContent(pid: followed.pid, toolbar: followed.toolbar),
+              window.frame != frame else { return }
+        window.setFrame(frame, display: true)
+    }
+
+    // The page area of the process's frontmost normal window, from the window
+    // server's list, which reports bounds without any permission. The list
+    // runs front to back with the origin at the top left of the main screen.
+    private static func frontWindowContent(pid: pid_t, toolbar: CGFloat) -> CGRect? {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                as? [[String: Any]],
+              let mainHeight = NSScreen.screens.first?.frame.height else { return nil }
+        for info in list {
+            guard (info[kCGWindowOwnerPID as String] as? pid_t) == pid,
+                  (info[kCGWindowLayer as String] as? Int) == 0,
+                  let bounds = info[kCGWindowBounds as String] as? [String: CGFloat],
+                  let x = bounds["X"], let y = bounds["Y"], let w = bounds["Width"], let h = bounds["Height"],
+                  w > 200, h > toolbar + 100 else { continue }
+            return CGRect(x: x, y: mainHeight - (y + h), width: w, height: h - toolbar)
+        }
+        return nil
     }
 }
 

@@ -25,11 +25,13 @@ final class BrowserWatcher {
         // The browser window's page area in screen coordinates (origin at
         // the bottom left, as AppKit uses), below its toolbar and tabs.
         var contentFrame: CGRect?
+        var pid: pid_t = 0
+        var toolbarHeight: CGFloat = 0
     }
 
     // Height of the browser's toolbar, tab bar and bookmarks bar, which the
     // gate leaves uncovered so tabs stay usable.
-    private static func toolbarHeight(_ bundleId: String) -> CGFloat {
+    static func toolbarHeight(_ bundleId: String) -> CGFloat {
         bundleId.hasPrefix("com.apple.Safari") ? 116 : 88
     }
 
@@ -73,6 +75,7 @@ final class BrowserWatcher {
         end tell
         """
         let toolbar = Self.toolbarHeight(id)
+        let pid = app.processIdentifier
         queue.async {
             var error: NSDictionary?
             let lines = (NSAppleScript(source: source)?.executeAndReturnError(&error).stringValue ?? "")
@@ -83,14 +86,14 @@ final class BrowserWatcher {
                 // Drop a reply that a newer poll or an app switch overtook.
                 guard current == self.generation,
                       NSWorkspace.shared.frontmostApplication?.bundleIdentifier == id else { return }
-                self.onFront?(host.map { Front(bundleId: id, host: $0, contentFrame: frame) })
+                self.onFront?(host.map { Front(bundleId: id, host: $0, contentFrame: frame, pid: pid, toolbarHeight: toolbar) })
             }
         }
     }
 
     // AppleScript bounds have their origin at the top left of the main
     // screen; AppKit frames have theirs at the bottom left.
-    private static func contentFrame(bounds: String, toolbar: CGFloat) -> CGRect? {
+    static func contentFrame(bounds: String, toolbar: CGFloat) -> CGRect? {
         let n = bounds.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
         guard n.count == 4, let mainHeight = NSScreen.screens.first?.frame.height else { return nil }
         let (left, top, right, bottom) = (n[0], n[1], n[2], n[3])

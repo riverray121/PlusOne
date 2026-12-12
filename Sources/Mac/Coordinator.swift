@@ -62,7 +62,8 @@ final class Coordinator {
             }
         } else {
             heldBrowser = front.bundleId
-            panel.show(name: rule.name, status: status, over: front.contentFrame)
+            panel.show(name: rule.name, status: status, over: front.contentFrame,
+                       pid: front.pid, toolbar: front.toolbarHeight)
         }
         pushPolicy()
     }
