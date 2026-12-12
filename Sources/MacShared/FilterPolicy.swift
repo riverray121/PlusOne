@@ -37,5 +37,9 @@ struct FilterPolicy: Codable, Equatable {
 }
 
 enum FilterIPC {
-    static let machService = "76DJ96729W.com.riverray.plusone.mac.filter"
+    // Carries the build number: macOS keeps a replaced filter's service
+    // name registered until restart, so each build needs a name of its own.
+    // The app and the filter share CFBundleVersion.
+    static let machService = "76DJ96729W.com.riverray.plusone.mac.filter."
+        + (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0")
 }

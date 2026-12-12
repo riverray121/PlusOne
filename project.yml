@@ -11,7 +11,7 @@ settings:
     # from this spec discards any selection made in Xcode.
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: 76DJ96729W
-    CURRENT_PROJECT_VERSION: 12
+    CURRENT_PROJECT_VERSION: 13
     MARKETING_VERSION: 0.1.0
 
 targets:
@@ -235,7 +235,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSSystemExtensionUsageDescription: "Blocks the sites you've limited in every browser while they're closed."
         NetworkExtension:
-          NEMachServiceName: 76DJ96729W.com.riverray.plusone.mac.filter
+          NEMachServiceName: 76DJ96729W.com.riverray.plusone.mac.filter.$(CURRENT_PROJECT_VERSION)
           NEProviderClasses:
             com.apple.networkextension.filter-data: $(PRODUCT_MODULE_NAME).FilterDataProvider
 
