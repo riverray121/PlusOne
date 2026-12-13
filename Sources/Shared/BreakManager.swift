@@ -123,11 +123,14 @@ struct BreakManager {
     // now spent by counted use.
     func recordProgress(_ id: UUID, now: Date = Date()) -> Bool {
         guard let rule = rule(withId: id) else { return false }
-        var all = store.breakUsage
-        var usage = all[id.uuidString] ?? BreakUsage()
-        usage.record(step: Self.tickStep(forBudget: rule.minutes), at: now)
-        all[id.uuidString] = usage
-        store.breakUsage = all
+        let usage = StoreLock.run {
+            var all = store.breakUsage
+            var usage = all[id.uuidString] ?? BreakUsage()
+            usage.record(step: Self.tickStep(forBudget: rule.minutes), at: now)
+            all[id.uuidString] = usage
+            store.breakUsage = all
+            return usage
+        }
         let locked = LockProbe.isLocked.map { $0 ? "locked" : "unlocked" } ?? "lock unknown"
         DiagLog.logNow("break \(id.uuidString.prefix(8)) use: counted \(usage.countedMinutes)/\(rule.minutes) min, ignored synced \(usage.ignoredMinutes) min, phone \(locked)")
         return usage.countedMinutes >= rule.minutes
@@ -181,32 +184,38 @@ struct BreakManager {
     // The window end is wall-clock, not `now` plus the length: a callback that
     // arrives late must not push the end past the scheduled window.
     func markActive(_ id: UUID, now: Date = Date()) {
-        guard let rule = rule(withId: id) else { return }
-        let start = windowStart(for: rule, now: now)
-        var active = store.activeBreaks
-        active[id.uuidString] = (start ?? now)
-            .addingTimeInterval(TimeInterval(rule.windowMinutes * 60))
-        store.activeBreaks = active
-        var opened = store.openedBreakWindows
-        opened[id.uuidString] = start ?? now
-        store.openedBreakWindows = opened
-        var usage = store.breakUsage
-        usage.removeValue(forKey: id.uuidString)
-        store.breakUsage = usage
+        StoreLock.run {
+            guard let rule = rule(withId: id) else { return }
+            let start = windowStart(for: rule, now: now)
+            var active = store.activeBreaks
+            active[id.uuidString] = (start ?? now)
+                .addingTimeInterval(TimeInterval(rule.windowMinutes * 60))
+            store.activeBreaks = active
+            var opened = store.openedBreakWindows
+            opened[id.uuidString] = start ?? now
+            store.openedBreakWindows = opened
+            var usage = store.breakUsage
+            usage.removeValue(forKey: id.uuidString)
+            store.breakUsage = usage
+        }
     }
 
     func clearActive(_ id: UUID) {
-        var active = store.activeBreaks
-        guard active.removeValue(forKey: id.uuidString) != nil else { return }
-        store.activeBreaks = active
+        StoreLock.run {
+            var active = store.activeBreaks
+            guard active.removeValue(forKey: id.uuidString) != nil else { return }
+            store.activeBreaks = active
+        }
     }
 
     // Foreground backstop for a window end the monitor extension missed.
     func clearLapsedActive(now: Date = Date()) {
-        let active = store.activeBreaks
-        let live = active.filter { $0.value > now }
-        if live.count != active.count {
-            store.activeBreaks = live
+        StoreLock.run {
+            let active = store.activeBreaks
+            let live = active.filter { $0.value > now }
+            if live.count != active.count {
+                store.activeBreaks = live
+            }
         }
     }
 
