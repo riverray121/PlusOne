@@ -33,10 +33,15 @@ final class FilterDataProvider: NEFilterDataProvider {
 
     override func handleNewFlow(_ flow: NEFilterFlow) -> NEFilterNewFlowVerdict {
         guard let socket = flow as? NEFilterSocketFlow else { return .allow() }
+        // Only web traffic is gated. Name lookups carry the name being looked
+        // up as their hostname, and a dropped lookup socket stays dropped, so
+        // the system could never resolve the site again once it opens.
+        let port = (socket.remoteEndpoint as? NWHostEndpoint)?.port
+        guard port == "443" || port == "80" else { return .allow() }
         if let host = socket.remoteHostname ?? flow.url?.host {
             return verdict(for: host, flow: flow)
         }
-        guard let endpoint = socket.remoteEndpoint as? NWHostEndpoint, endpoint.port == "443" else { return .allow() }
+        guard port == "443" else { return .allow() }
         // QUIC hides the server name; refusing it makes browsers fall back to
         // TLS over TCP, where the ClientHello names the site.
         if socket.socketProtocol == Int32(IPPROTO_UDP) { return .drop() }
