@@ -30,10 +30,17 @@ final class SiteStore: ObservableObject {
 
     private init() {
         let decoder = JSONDecoder()
-        rules = defaults.data(forKey: Self.rulesKey).flatMap { try? decoder.decode([SiteRule].self, from: $0) }
-            ?? SiteRule.defaults
+        let saved = defaults.data(forKey: Self.rulesKey).flatMap { try? decoder.decode([SiteRule].self, from: $0) }
+        rules = saved ?? SiteRule.defaults
         states = defaults.data(forKey: Self.statesKey).flatMap { try? decoder.decode([UUID: SiteState].self, from: $0) }
             ?? [:]
+        // Property observers do not run during init, so first-run rules are
+        // saved here; otherwise each launch would mint new rule ids and lose
+        // the pacing state keyed by them.
+        if saved == nil { save(rules, forKey: Self.rulesKey) }
+        let ids = Set(rules.map(\.id))
+        states = states.filter { ids.contains($0.key) }
+        save(states, forKey: Self.statesKey)
         var ticks = 0
         clock = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor in

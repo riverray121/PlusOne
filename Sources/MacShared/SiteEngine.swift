@@ -93,9 +93,9 @@ struct SiteEngine {
         return state
     }
 
-    // Applies the passage of time: a new clock hour clears the allowance, a
-    // gap at least as long as a break counts as one, and an idle open site
-    // closes.
+    // Applies the passage of time: a new clock hour clears the allowance, an
+    // ended countdown or break opens the site, a gap at least as long as a
+    // break counts as one, and an idle open site closes.
     func normalized(_ state: SiteState, at now: Date) -> SiteState {
         var state = state
         let hour = Self.hourStart(of: now)
@@ -103,8 +103,13 @@ struct SiteEngine {
             state.hourStart = hour
             state.usedThisHour = 0
         }
+        // An ended break opens the site on its own: the break already paced
+        // the visitor, so no countdown follows it. Unused, it closes after
+        // the idle time like any open site.
         if let until = state.breakUntil, until <= now {
             state.breakUntil = nil
+            state.open = true
+            state.lastUse = until
         }
         // An ended countdown opens the site on its own: a page that misses
         // the moment and polls late must find the site open, not closed.

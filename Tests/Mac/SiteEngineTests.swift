@@ -68,7 +68,8 @@ final class SiteEngineTests: XCTestCase {
             return XCTFail("expected a break, got \(x.status(state, at: at(opened + 180)))")
         }
         XCTAssertEqual(remaining, 180, accuracy: 1)
-        XCTAssertEqual(x.status(state, at: at(opened + 361)), .closed, "after the break it counts down again")
+        XCTAssertEqual(x.status(state, at: at(opened + 361)), .open, "the break ends with the site open")
+        XCTAssertEqual(x.status(state, at: at(opened + 360 + 121)), .closed, "unused after the break, it closes")
     }
 
     func testXAllowsTenMinutesPerClockHour() {
@@ -95,7 +96,7 @@ final class SiteEngineTests: XCTestCase {
             return XCTFail("expected a break")
         }
         XCTAssertEqual(remaining, 60, accuracy: 1)
-        XCTAssertEqual(youtube.status(state, at: at(opened + 1261)), .closed)
+        XCTAssertEqual(youtube.status(state, at: at(opened + 1261)), .open)
     }
 
     func testYouTubeHasNoHourlyAllowance() {
@@ -107,7 +108,7 @@ final class SiteEngineTests: XCTestCase {
             state = use(youtube, state, from: opened, seconds: 20 * 60)
             t = opened + 1200 + 61
         }
-        XCTAssertEqual(youtube.status(state, at: at(t)), .closed)
+        XCTAssertEqual(youtube.status(state, at: at(t)), .open, "40 minutes in an hour leaves it open after the break")
     }
 
     func testSteppingAwayForABreakLengthCountsAsTheBreak() {
