@@ -23,6 +23,10 @@ final class FilterController: NSObject, ObservableObject {
     private var connection: NSXPCConnection?
     private var lastPushed: FilterPolicy?
     private var lastPushedAt = Date.distantPast
+    // The oldest push still waiting for the filter's answer.
+    private var awaitingSince: Date?
+    private var loggedOpen: [String]?
+    private var loggedSkip = false
     // Called when the filter dropped a connection to a closed site.
     var onBlocked: ((String) -> Void)?
 
@@ -86,10 +90,12 @@ final class FilterController: NSObject, ObservableObject {
         connection.exportedObject = FilterEventsReceiver { [weak self] id in
             Task { @MainActor in self?.onBlocked?(id) }
         }
-        connection.invalidationHandler = { [weak self] in
+        connection.invalidationHandler = { [weak self, weak connection] in
             Task { @MainActor in
-                self?.connection = nil
-                self?.lastPushed = nil
+                // A replaced connection reports in after its successor is up.
+                guard let self, self.connection === connection else { return }
+                self.connection = nil
+                self.lastPushed = nil
             }
         }
         // The filter restarted or dropped the link; the next push reaches it
@@ -109,7 +115,20 @@ final class FilterController: NSObject, ObservableObject {
     // and every few seconds regardless, which also tells the filter where to
     // send its reports.
     func push(_ policy: FilterPolicy) {
-        guard status == .on else { return }
+        guard status == .on else {
+            if !loggedSkip { DiagLogMac.log("filter push skipped, status=\(status)") }
+            loggedSkip = true
+            return
+        }
+        loggedSkip = false
+        // A link can go quiet without an error, as across sleep: messages
+        // stop arriving and no answer comes. A fresh connection recovers it.
+        if let since = awaitingSince, Date().timeIntervalSince(since) > 10 {
+            DiagLogMac.log("filter stopped answering; reconnecting")
+            awaitingSince = nil
+            connection?.invalidate()
+            connect()
+        }
         if connection == nil { connect() }
         guard policy != lastPushed || Date().timeIntervalSince(lastPushedAt) > 5, let connection,
               let data = try? JSONEncoder().encode(policy) else { return }
@@ -119,10 +138,17 @@ final class FilterController: NSObject, ObservableObject {
                 self.connection?.invalidate()
             }
         } as? FilterControl
+        if awaitingSince == nil { awaitingSince = Date() }
         proxy?.update(policy: data) { accepted in
             Task { @MainActor in
+                self.awaitingSince = nil
                 if accepted {
                     if self.lastPushed == nil { DiagLogMac.log("filter accepted the policy") }
+                    let open = policy.sites.filter(\.open).map(\.name)
+                    if open != self.loggedOpen {
+                        DiagLogMac.log("filter has open: \(open.isEmpty ? "none" : open.joined(separator: ", "))")
+                        self.loggedOpen = open
+                    }
                     self.lastPushed = policy
                     self.lastPushedAt = Date()
                 }

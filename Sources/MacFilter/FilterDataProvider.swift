@@ -87,6 +87,7 @@ final class PolicyStore: NSObject, NSXPCListenerDelegate, FilterControl {
     private var app: NSXPCConnection?
     private var lastReport: [String: Date] = [:]
     private static let key = "policy"
+    private static let log = Logger(subsystem: "com.riverray.PlusOneMac.Filter", category: "policy")
 
     private override init() {
         current = UserDefaults.standard.data(forKey: Self.key)
@@ -123,7 +124,11 @@ final class PolicyStore: NSObject, NSXPCListenerDelegate, FilterControl {
 
     func update(policy data: Data, reply: @escaping (Bool) -> Void) {
         guard let policy = try? JSONDecoder().decode(FilterPolicy.self, from: data) else { return reply(false) }
+        let open = policy.sites.filter(\.open).map(\.name)
         lock.lock()
+        if open != current.sites.filter(\.open).map(\.name) {
+            Self.log.log("policy open: \(open.joined(separator: ", "), privacy: .public)")
+        }
         current = policy
         // The sender is the app; reports go back over its latest connection.
         if let sender = NSXPCConnection.current() { app = sender }
