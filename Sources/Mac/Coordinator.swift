@@ -101,6 +101,12 @@ final class Coordinator {
 
     private func frontChanged(_ front: BrowserWatcher.Front?) {
         lastFront = front
+        // YouTube Shorts are never allowed; a Shorts page goes to YouTube's
+        // home page instead.
+        if let front, front.host == "youtube.com" || front.host.hasSuffix(".youtube.com"),
+           front.path.hasPrefix("/shorts") {
+            watcher.open("https://www.youtube.com/", in: front.bundleId)
+        }
         // The held tab is in front: gate it until its site opens, or drop the
         // hold once the tab has gone somewhere else.
         if let pending, let front, front.bundleId == pending.tab.bundleId, front.tab == pending.tab.tab {

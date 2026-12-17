@@ -31,6 +31,7 @@ final class BrowserWatcher {
         var bundleId: String
         // Empty for a page without a host, such as Safari's Start Page.
         var host: String
+        var path: String = ""
         // Identifies the tab within its browser.
         var tab: String = ""
         // Whether the in-page gate covers the tab.
@@ -86,7 +87,7 @@ final class BrowserWatcher {
             set b to bounds of front window
             set c to "false"
             try
-                set c to (\(Self.frontJS(id, "!!document.getElementById('plusone-gate')"))) as text
+                set c to (\(Self.frontJS(id, Self.pageScript))) as text
             end try
             return (get \(script)) & linefeed & (item 1 of b) & "," & (item 2 of b) & "," & (item 3 of b) & "," & (item 4 of b) & linefeed & \(Self.tabScript(id)) & linefeed & c
         end tell
@@ -97,7 +98,9 @@ final class BrowserWatcher {
             var error: NSDictionary?
             let lines = (NSAppleScript(source: source)?.executeAndReturnError(&error).stringValue ?? "")
                 .components(separatedBy: "\n")
-            let host = lines.first.flatMap { URL(string: $0)?.host?.lowercased() } ?? ""
+            let url = lines.first.flatMap { URL(string: $0) }
+            let host = url?.host?.lowercased() ?? ""
+            let path = url?.path ?? ""
             let frame = lines.count > 1 ? Self.contentFrame(bounds: lines[1], toolbar: toolbar) : nil
             let tab = lines.count > 2 ? lines[2] : ""
             let covered = lines.count > 3 && lines[3] == "true"
@@ -105,7 +108,7 @@ final class BrowserWatcher {
                 // Drop a reply that a newer poll or an app switch overtook.
                 guard current == self.generation,
                       NSWorkspace.shared.frontmostApplication?.bundleIdentifier == id else { return }
-                self.onFront?(Front(bundleId: id, host: host, tab: tab, covered: covered, contentFrame: frame, pid: pid, toolbarHeight: toolbar))
+                self.onFront?(Front(bundleId: id, host: host, path: path, tab: tab, covered: covered, contentFrame: frame, pid: pid, toolbarHeight: toolbar))
             }
         }
     }
@@ -138,8 +141,8 @@ final class BrowserWatcher {
     // Runs a script in the front tab, inside a tell block for the browser.
     private static func frontJS(_ bundleId: String, _ js: String) -> String {
         bundleId.hasPrefix("com.apple.Safari")
-            ? "do JavaScript \"\(js)\" in current tab of front window"
-            : "execute active tab of front window javascript \"\(js)\""
+            ? "do JavaScript \"\(escape(js))\" in current tab of front window"
+            : "execute active tab of front window javascript \"\(escape(js))\""
     }
 
     // Reloads the front tab of a browser when it shows the browser's error
@@ -208,6 +211,33 @@ final class BrowserWatcher {
             }
         }
     }
+
+    // Runs in the front tab on every poll. Hides YouTube Shorts wherever
+    // YouTube lists them, and reports whether the in-page gate covers the tab.
+    private static let pageScript = """
+    (function(){
+      if(/(^|\\.)youtube\\.com$/.test(location.hostname)&&!document.getElementById('plusone-noshorts')){
+        var s=document.createElement('style');s.id='plusone-noshorts';
+        s.textContent='\(shortsSelectors.joined(separator: ","))'+'{display:none!important}';
+        document.documentElement.appendChild(s);
+      }
+      return !!document.getElementById('plusone-gate');
+    })()
+    """
+
+    // Every place YouTube offers Shorts: shelves on home, search and
+    // subscriptions, Shorts mixed into lists, the sidebar entry and the
+    // channel tab.
+    private static let shortsSelectors = [
+        "ytd-reel-shelf-renderer",
+        "ytd-rich-shelf-renderer[is-shorts]",
+        "grid-shelf-view-model:has(.shortsLockupViewModelHost)",
+        "ytd-rich-item-renderer:has(a[href^=\"/shorts/\"])",
+        "ytd-video-renderer:has(a[href^=\"/shorts/\"])",
+        "ytd-guide-entry-renderer:has(a[title=\"Shorts\"])",
+        "ytd-mini-guide-entry-renderer:has(a[title=\"Shorts\"])",
+        "yt-tab-shape[tab-title=\"Shorts\"]",
+    ]
 
     // Escapes text for an AppleScript string literal.
     private static func escape(_ text: String) -> String {

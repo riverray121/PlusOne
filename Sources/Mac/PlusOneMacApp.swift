@@ -224,6 +224,15 @@ struct RuleEditor: View {
             } footer: {
                 Text("A break starts after that much continuous use. Stepping away for at least the break length counts as the break. The hourly allowance resets at the top of each hour.")
             }
+            Section {
+                minutesStepper("Use before a short break", value: $rule.shortUseBeforeBreakSeconds, off: "No short breaks")
+                Stepper(value: $rule.shortBreakSeconds, in: 0...600, step: 15) {
+                    LabeledContent("Short break length", value: "\(rule.shortBreakSeconds) s")
+                }
+                .disabled(rule.shortUseBeforeBreakSeconds == 0)
+            } footer: {
+                Text("A short break comes after that much use since the last break of either kind.")
+            }
         }
         .formStyle(.grouped)
         .padding()

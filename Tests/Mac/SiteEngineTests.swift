@@ -99,6 +99,35 @@ final class SiteEngineTests: XCTestCase {
         XCTAssertEqual(youtube.status(state, at: at(opened + 1261)), .open)
     }
 
+    func testShortBreakComesBetweenLongBreaks() {
+        var rule = SiteRule.defaults[1]
+        rule.breakSeconds = 180
+        rule.shortUseBeforeBreakSeconds = 600
+        rule.shortBreakSeconds = 30
+        let engine = SiteEngine(rule: rule)
+        var (state, opened) = open(engine, at: 0)
+        state = use(engine, state, from: opened, seconds: 600)
+        guard case .onBreak(let short) = engine.status(state, at: at(opened + 600)) else {
+            return XCTFail("expected a short break at 10 minutes")
+        }
+        XCTAssertEqual(short, 30, accuracy: 1)
+        let resumed = opened + 630
+        XCTAssertEqual(engine.status(state, at: at(resumed)), .open)
+        state = use(engine, state, from: resumed, seconds: 600)
+        guard case .onBreak(let long) = engine.status(state, at: at(resumed + 600)) else {
+            return XCTFail("expected the long break at 20 minutes of use")
+        }
+        XCTAssertEqual(long, 180, accuracy: 1, "the long break wins when both are due")
+    }
+
+    func testRulesAndStatesSavedWithoutShortBreakStillDecode() throws {
+        let rule = #"{"id":"0FD0E1F0-6EA6-4F03-BAD0-C1F5B61865FF","name":"X","domains":["x.com"],"countdownSeconds":30,"useBeforeBreakSeconds":300,"breakSeconds":180,"hourlyAllowanceSeconds":600}"#
+        let decoded = try JSONDecoder().decode(SiteRule.self, from: Data(rule.utf8))
+        XCTAssertEqual(decoded.shortUseBeforeBreakSeconds, 0)
+        let state = #"{"usedThisHour":12,"continuousUse":12,"open":true}"#
+        XCTAssertEqual(try JSONDecoder().decode(SiteState.self, from: Data(state.utf8)).continuousUse, 12)
+    }
+
     func testYouTubeHasNoHourlyAllowance() {
         var state = SiteState()
         var t: TimeInterval = 0

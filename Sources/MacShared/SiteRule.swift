@@ -14,6 +14,10 @@ struct SiteRule: Codable, Identifiable, Equatable {
     var breakSeconds: Int
     // Use allowed per clock hour. 0 = no allowance limit.
     var hourlyAllowanceSeconds: Int
+    // A shorter break after this much use since the last break of either
+    // kind. 0 = none.
+    var shortUseBeforeBreakSeconds = 0
+    var shortBreakSeconds = 0
 
     func matches(host: String) -> Bool {
         let host = host.lowercased()
@@ -38,4 +42,25 @@ struct SiteRule: Codable, Identifiable, Equatable {
             hourlyAllowanceSeconds: 0
         ),
     ]
+}
+
+// Rules saved before the short break existed decode with it off.
+extension SiteRule {
+    private enum CodingKeys: String, CodingKey {
+        case id, name, domains, countdownSeconds, useBeforeBreakSeconds, breakSeconds,
+             hourlyAllowanceSeconds, shortUseBeforeBreakSeconds, shortBreakSeconds
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        domains = try c.decode([String].self, forKey: .domains)
+        countdownSeconds = try c.decode(Int.self, forKey: .countdownSeconds)
+        useBeforeBreakSeconds = try c.decode(Int.self, forKey: .useBeforeBreakSeconds)
+        breakSeconds = try c.decode(Int.self, forKey: .breakSeconds)
+        hourlyAllowanceSeconds = try c.decode(Int.self, forKey: .hourlyAllowanceSeconds)
+        shortUseBeforeBreakSeconds = try c.decodeIfPresent(Int.self, forKey: .shortUseBeforeBreakSeconds) ?? 0
+        shortBreakSeconds = try c.decodeIfPresent(Int.self, forKey: .shortBreakSeconds) ?? 0
+    }
 }

@@ -9,6 +9,8 @@ struct SiteState: Codable, Equatable {
     var usedThisHour: TimeInterval = 0
     // Use since the last break, or since a gap long enough to count as one.
     var continuousUse: TimeInterval = 0
+    // Use since the last break of either kind, for the short break.
+    var sinceShortBreak: TimeInterval = 0
     var breakUntil: Date?
     // When the last use report arrived.
     var lastUse: Date?
@@ -80,10 +82,17 @@ struct SiteEngine {
         state.lastUse = now
         state.usedThisHour += gap
         state.continuousUse += gap
+        state.sinceShortBreak += gap
         if rule.useBeforeBreakSeconds > 0,
            state.continuousUse >= TimeInterval(rule.useBeforeBreakSeconds) {
             state.breakUntil = now.addingTimeInterval(TimeInterval(rule.breakSeconds))
             state.continuousUse = 0
+            state.sinceShortBreak = 0
+            state.open = false
+        } else if rule.shortUseBeforeBreakSeconds > 0,
+                  state.sinceShortBreak >= TimeInterval(rule.shortUseBeforeBreakSeconds) {
+            state.breakUntil = now.addingTimeInterval(TimeInterval(rule.shortBreakSeconds))
+            state.sinceShortBreak = 0
             state.open = false
         }
         if rule.hourlyAllowanceSeconds > 0,
@@ -121,6 +130,7 @@ struct SiteEngine {
         if let last = state.lastUse {
             let idle = now.timeIntervalSince(last)
             if idle >= TimeInterval(rule.breakSeconds) { state.continuousUse = 0 }
+            if idle >= TimeInterval(rule.shortBreakSeconds) { state.sinceShortBreak = 0 }
             if state.open, idle >= Self.idleClose { state.open = false }
         }
         return state
@@ -132,5 +142,25 @@ struct SiteEngine {
 
     static func nextHour(after date: Date) -> Date {
         hourStart(of: date).addingTimeInterval(3600)
+    }
+}
+
+// States saved before the short break existed decode with nothing counted
+// toward it.
+extension SiteState {
+    private enum CodingKeys: String, CodingKey {
+        case hourStart, usedThisHour, continuousUse, sinceShortBreak, breakUntil, lastUse, countdownEnds, open
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        hourStart = try c.decodeIfPresent(Date.self, forKey: .hourStart)
+        usedThisHour = try c.decodeIfPresent(TimeInterval.self, forKey: .usedThisHour) ?? 0
+        continuousUse = try c.decodeIfPresent(TimeInterval.self, forKey: .continuousUse) ?? 0
+        sinceShortBreak = try c.decodeIfPresent(TimeInterval.self, forKey: .sinceShortBreak) ?? 0
+        breakUntil = try c.decodeIfPresent(Date.self, forKey: .breakUntil)
+        lastUse = try c.decodeIfPresent(Date.self, forKey: .lastUse)
+        countdownEnds = try c.decodeIfPresent(Date.self, forKey: .countdownEnds)
+        open = try c.decodeIfPresent(Bool.self, forKey: .open) ?? false
     }
 }
