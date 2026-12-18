@@ -111,6 +111,12 @@ final class FilterController: NSObject, ObservableObject {
         lastPushed = nil
     }
 
+    // Whether the filter has accepted a policy that lets this site through,
+    // so a page sent to it now loads instead of being dropped.
+    func filterAllows(siteId: UUID) -> Bool {
+        lastPushed?.sites.first { $0.id == siteId.uuidString }?.open ?? false
+    }
+
     // Sends the policy when it differs from the last one the filter accepted,
     // and every few seconds regardless, which also tells the filter where to
     // send its reports.

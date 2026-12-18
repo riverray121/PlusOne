@@ -113,10 +113,13 @@ final class Coordinator {
             self.pending = nil
             if front.host == pending.tab.host {
                 let status = store.status(of: pending.rule)
-                if status.allowsUse {
+                if status.allowsUse, filter.filterAllows(siteId: pending.rule.id) {
                     panel.hide()
                     watcher.open("https://\(pending.rule.domains.first ?? "")", in: front.bundleId)
                 } else {
+                    // Open but not yet confirmed by the filter: keep holding
+                    // the tab and tell the filter now.
+                    if status.allowsUse { pushPolicy() }
                     self.pending = pending
                     panel.show(name: pending.rule.name, status: status, over: front.contentFrame,
                                pid: front.pid, toolbar: front.toolbarHeight)
@@ -134,7 +137,7 @@ final class Coordinator {
         if status.allowsUse {
             store.recordUse(siteId: rule.id)
             panel.hide()
-            if heldBrowser == front.bundleId {
+            if heldBrowser == front.bundleId, filter.filterAllows(siteId: rule.id) {
                 heldBrowser = nil
                 watcher.reloadFrontTabIfFailed(of: front.bundleId)
             }
