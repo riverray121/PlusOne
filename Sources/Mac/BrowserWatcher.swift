@@ -260,7 +260,7 @@ final class BrowserWatcher {
       g.style.cssText='all:initial;position:fixed;inset:0;z-index:2147483647';
       var r=g.shadowRoot;while(r.firstChild)r.removeChild(r.firstChild);
       var st=document.createElement('style');
-      st.textContent=':host{color-scheme:light dark}.b{position:absolute;inset:0;background:Canvas;color:CanvasText;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:28px;text-align:center;font:15px -apple-system,system-ui,sans-serif}.s{opacity:.6}.t{font-size:22px;font-weight:700}.c{font-size:54px;font-weight:600;font-variant-numeric:tabular-nums}';
+      st.textContent='.b{position:absolute;inset:0;background:#fff;color:#1d1d1f;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:28px;text-align:center;font:15px -apple-system,system-ui,sans-serif}.s{opacity:.6}.t{font-size:22px;font-weight:700}.c{font-size:54px;font-weight:600;font-variant-numeric:tabular-nums}@media (prefers-color-scheme:dark){.b{background:#1e1e1e;color:#f5f5f7}}';
       r.appendChild(st);
       var b=document.createElement('div');b.className='b';r.appendChild(b);
       function el(k,text){var e=document.createElement('div');e.className=k;e.textContent=text;b.appendChild(e);return e}
