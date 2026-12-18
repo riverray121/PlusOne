@@ -70,6 +70,10 @@ final class FilterDataProvider: NEFilterDataProvider {
 
     private func verdict(for host: String, flow: NEFilterFlow) -> NEFilterNewFlowVerdict {
         guard let site = PolicyStore.shared.policy.site(for: host) else { return .allow() }
+        // Gated sites never get QUIC, open or not. A browser keeps a QUIC
+        // socket across connections, so one dropped while the site was closed
+        // stays dead after it opens; over TCP each load is a fresh flow.
+        if (flow as? NEFilterSocketFlow)?.socketProtocol == Int32(IPPROTO_UDP) { return .drop() }
         guard site.open else {
             PolicyStore.shared.reportBlocked(site)
             return .drop()
