@@ -255,15 +255,20 @@ final class BrowserWatcher {
       if(!s.title){if(g){clearInterval(g._t);g.remove()}return}
       if(!g){g=document.createElement('div');g.id='plusone-gate';g.attachShadow({mode:'open'})}
       if(!g.isConnected)document.documentElement.appendChild(g);
-      if(g._k===s.key)return;
+      if(g._k===s.key&&g.shadowRoot.childNodes.length)return;
       g._k=s.key;clearInterval(g._t);
       g.style.cssText='all:initial;position:fixed;inset:0;z-index:2147483647';
-      g.shadowRoot.innerHTML='<style>:host{color-scheme:light dark}div.b{position:absolute;inset:0;background:Canvas;color:CanvasText;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:28px;text-align:center;font:15px -apple-system,system-ui,sans-serif}.s{opacity:.6}.t{font-size:22px;font-weight:700}.c{font-size:54px;font-weight:600;font-variant-numeric:tabular-nums}</style><div class=b><div class=s>PlusOne</div><div class=t></div><div class=c></div><div class=s id=d></div></div>';
-      var r=g.shadowRoot;r.querySelector('.t').textContent=s.title;r.getElementById('d').textContent=s.detail;
+      var r=g.shadowRoot;while(r.firstChild)r.removeChild(r.firstChild);
+      var st=document.createElement('style');
+      st.textContent=':host{color-scheme:light dark}.b{position:absolute;inset:0;background:Canvas;color:CanvasText;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:28px;text-align:center;font:15px -apple-system,system-ui,sans-serif}.s{opacity:.6}.t{font-size:22px;font-weight:700}.c{font-size:54px;font-weight:600;font-variant-numeric:tabular-nums}';
+      r.appendChild(st);
+      var b=document.createElement('div');b.className='b';r.appendChild(b);
+      function el(k,text){var e=document.createElement('div');e.className=k;e.textContent=text;b.appendChild(e);return e}
+      el('s','PlusOne');el('t',s.title);var c=el('c','');el('s',s.detail);
       function tick(){
         document.querySelectorAll('video,audio').forEach(function(m){m.pause()});
         var n=Math.max(0,Math.ceil((s.until-Date.now())/1000));
-        r.querySelector('.c').textContent=n>=3600?Math.floor(n/3600)+':'+String(Math.floor(n%3600/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0'):Math.floor(n/60)+':'+String(n%60).padStart(2,'0');
+        c.textContent=n>=3600?Math.floor(n/3600)+':'+String(Math.floor(n%3600/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0'):Math.floor(n/60)+':'+String(n%60).padStart(2,'0');
       }
       tick();g._t=setInterval(tick,500);
     }
