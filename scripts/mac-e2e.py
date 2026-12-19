@@ -169,7 +169,24 @@ class Safari:
             pass
 
 
+class Skip(Exception):
+    """A case that cannot run in this environment."""
+
+
 # MARK: Cases
+
+def a7_a8_a9_scope_of_blocking(s):
+    assert kind("YouTube") == "closed" and kind("X") == "closed"
+    for url in ("https://m.youtube.com/", "https://youtu.be/jNQXAC9IVRw", "https://twitter.com/", "https://www.youtube.com/"):
+        assert http_code(url) == "000", f"{url} must be refused while its site is closed"
+    for url in ("https://example.com/", "https://www.apple.com/"):
+        assert http_code(url) not in ("000", ""), f"{url} is not gated and must load"
+    assert resolves("youtube.com"), "names of closed sites still resolve"
+    # The refusals above count as visits from another app and start countdowns.
+    wait_for("both sites open", lambda: kind("X") == "open" and kind("YouTube") == "open", 15)
+    wait_for("both sites idle closed", lambda: kind("X") == "closed" and kind("YouTube") == "closed",
+             SiteIdle + 10, every=2)
+
 
 def a1_closed_site_blocked(s):
     assert kind("X") == "closed", f"X should start closed, is {kind('X')}"
@@ -262,14 +279,46 @@ def f1_f2_state_and_rules_survive_relaunch(s):
     assert ids == [X_ID, YT_ID], f"rules changed across relaunch: {ids}"
 
 
+def g1_panel_never_covers_browser_settings(s):
+    s.select(s.x_tab)
+    held = s.new_tab("https://x.com/")
+    time.sleep(2)
+    if not panel_visible():
+        raise Skip("no floating panel to check (the site was not refused into an empty tab)")
+    try:
+        osa('tell application "System Events" to tell process "Safari" to keystroke "," using command down')
+    except Exception as e:
+        raise Skip(f"needs Accessibility for this terminal ({e})")
+    try:
+        time.sleep(1.5)
+        assert not panel_visible(), "the gate panel covers Safari's Settings window"
+    finally:
+        osa('tell application "System Events" to tell process "Safari" to keystroke "w" using command down')
+        s.tell(f"close tab {held}")
+
+
+def f3_quitting_closes_open_sites(s):
+    if kind("YouTube") != "open":
+        http_code("https://www.youtube.com/")
+        wait_for("YouTube open", lambda: kind("YouTube") == "open", 15)
+    run("pkill", "-x", "PlusOne")
+    try:
+        wait_for("YouTube refused with PlusOne quit", lambda: http_code("https://www.youtube.com/") == "000", 45, every=5)
+    finally:
+        restart_app()
+
+
 def b9_idle_close(s):
     s.select(s.other_tab)
     wait_for("YouTube open", lambda: kind("YouTube") == "open", 15)
     wait_for("idle close", lambda: kind("YouTube") == "closed", 140, every=2)
 
 
+SiteIdle = 120
+
 CASES = [
     ("A1 closed site blocked", a1_closed_site_blocked, False),
+    ("A7-A9 subdomains, short links and other apps blocked; other sites untouched", a7_a8_a9_scope_of_blocking, True),
     ("A2-A3 new tab counts down then loads", a2_a3_new_tab_counts_down_then_loads, False),
     ("E1-E2 names resolve and pages load after open", e1_e2_names_resolve_and_load_after_open, False),
     ("B1 only the front tab counts", b1_only_front_tab_counts, False),
@@ -280,7 +329,9 @@ CASES = [
     ("D2 Shorts hiding style", d2_shorts_hidden_style, False),
     ("B4-B8-C1-C2 short break pauses video, gate renders", b4_b8_c1_c2_short_break_pauses_video, False),
     ("F1-F2 state and rules survive relaunch", f1_f2_state_and_rules_survive_relaunch, False),
+    ("G1 panel never covers browser settings", g1_panel_never_covers_browser_settings, False),
     ("B9 idle close", b9_idle_close, True),
+    ("F3 quitting PlusOne closes open sites", f3_quitting_closes_open_sites, False),
 ]
 
 
@@ -312,6 +363,8 @@ def main():
             try:
                 case(safari)
                 results.append((name, "PASS", ""))
+            except Skip as e:
+                results.append((name, "SKIP", str(e)))
             except Exception as e:
                 detail = str(e) if isinstance(e, AssertionError) else traceback.format_exc(limit=2)
                 results.append((name, "FAIL", detail))
@@ -326,7 +379,8 @@ def main():
         print("Restored the saved rules and relaunched PlusOne.")
 
     failed = [r for r in results if r[1] == "FAIL"]
-    print(f"\n{len(results) - len(failed)} passed, {len(failed)} failed")
+    skipped = [r for r in results if r[1] == "SKIP"]
+    print(f"\n{len(results) - len(failed) - len(skipped)} passed, {len(failed)} failed, {len(skipped)} skipped")
     sys.exit(1 if failed else 0)
 
 

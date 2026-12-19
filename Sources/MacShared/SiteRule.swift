@@ -19,8 +19,10 @@ struct SiteRule: Codable, Identifiable, Equatable {
     var shortUseBeforeBreakSeconds = 0
     var shortBreakSeconds = 0
 
+    // A trailing dot is the same host ("x.com." is x.com), as the filter
+    // treats it.
     func matches(host: String) -> Bool {
-        let host = host.lowercased()
+        let host = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
         return domains.contains { host == $0 || host.hasSuffix("." + $0) }
     }
 

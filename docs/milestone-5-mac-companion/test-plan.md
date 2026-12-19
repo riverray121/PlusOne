@@ -40,6 +40,11 @@ Test rules:
 | A4 | Typing a gated site into a tab showing another page | Load example.com, then type x.com | Refused load; after the countdown the site opens; reloading loads it | manual |
 | A5 | Opening from a bookmark, history, a link on another page | Each entry point in turn | Same as A2/A3 | manual |
 | A6 | Second window and private window | Repeat A2 in a new window and a private window | Same as A2/A3 | manual |
+| A7 | Subdomains and short links are the same site | With YouTube closed, request m.youtube.com, www.youtube.com and a youtu.be link | All refused | auto |
+| A8 | Other sites are untouched | With both sites closed, load example.com and apple.com | Both load | auto |
+| A9 | Other apps are gated too | Request a closed site from curl | Refused; counts as a visit and starts the countdown | auto |
+| A10 | Unusual address forms | Visit `https://x.com./`, `HTTPS://X.COM`, `x.com:443` | Treated as X everywhere | unit test (matching), manual (browser) |
+| A11 | Look-alike domains | Visit notyoutube.com and youtube.com.example.org | Not gated | unit test |
 
 ### B. Use, breaks and limits
 
@@ -67,6 +72,9 @@ Test rules:
 | C5 | Window move, resize, full screen | With the floating panel showing (held tab), move, resize and full-screen the window | Panel tracks the page area | manual |
 | C6 | Desktops and Mission Control | Switch desktops and open Mission Control with a gate showing | In-page gate moves with the window; the panel hides in Mission Control and does not float over the switch | manual |
 | C7 | Background refusals do not gate other tabs | Leave an X tab in the background while X is closed, browse another site | No gate on the other site | auto |
+| C8 | Panel never covers other browser windows | With the panel showing, open Safari Settings, a download sheet or a dialog | The panel hides while that window is in front | auto |
+| C9 | Held tab closed or dragged | Close or drag a tab held at the countdown | The hold does not move to another tab | manual |
+| C10 | Deleting a rule or a domain mid-break | Delete the rule, or remove the domain, while its tabs show the gate | Gates leave those tabs; videos are no longer paused | manual |
 
 ### D. YouTube Shorts
 
@@ -84,6 +92,9 @@ Test rules:
 | E1 | Names resolve after a site opens | Let X open after being closed | The system resolver returns an address for x.com | auto |
 | E2 | Safari loads a site that was closed earlier in the session | Close a site, then open it again | Safari loads it (no "server dropped the connection") | auto |
 | E3 | Break cuts an open connection | Keep a page streaming when its break starts | The stream stops | manual |
+| E4 | Names of closed sites still resolve | Look up youtube.com while YouTube is closed | Resolves (lookups are never blocked) | auto |
+| E5 | QUIC never used for gated sites | Load a gated site in Safari after it reopens | Loads over TCP; no stale QUIC connection | auto (via E2) |
+| E6 | Bare-IP and secure-DNS browsers | Chrome with secure DNS on a closed site | Refused by server name | manual |
 
 ### F. App lifecycle and settings
 
@@ -98,3 +109,21 @@ Test rules:
 | F7 | First install | Install on a Mac without PlusOne | Filter approval and Safari scripting are requested; the menu explains what is missing | manual |
 | F8 | Sleep and wake | Sleep with a site open, wake | The app reconnects to the filter; opening and closing still work | manual |
 | F9 | Disable | Turn the filter off in System Settings | The menu shows the filter is off | manual |
+| F10 | Quitting PlusOne does not leave sites open | Quit PlusOne while a site is open | The filter closes every site within 30 s | auto |
+| F11 | Filter update | Install a build whose filter version is higher | The new filter takes over without a restart; the app reconnects | manual |
+| F12 | Domains field input | Type "x.", "x.com,", paste a full URL, type a bare word | Typing is not rewritten; URLs keep the host only; bare words are rejected | manual |
+
+### G. Timing boundaries (unit tests in `Tests/Mac/SiteEngineEdgeTests.swift`)
+
+| Case | Expected |
+|---|---|
+| Countdown requested while the hourly allowance is spent | No countdown; still spent |
+| Spent allowance, next clock hour | Closed; a visit counts down |
+| Break running across the top of the hour | Break continues; allowance resets; opens when the break ends |
+| Break length 0 | Never locks the site |
+| Every limit off | Opens at once, stays open |
+| The exact second a break ends | Open |
+| System clock stepping back | No use banked |
+| Away longer than the short break | Short-break timer restarts |
+| Unused after a break ends | Closes after the idle time |
+| Two rules claiming one domain | The first rule wins in the app and the filter alike |
