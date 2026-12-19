@@ -118,9 +118,12 @@ struct MenuContent: View {
                 Button("Turn It On") { filter.activate() }
             }
         case .failed(let message):
-            Label("The PlusOne filter couldn't start: \(message)", systemImage: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
-                .font(.callout)
+            VStack(alignment: .leading, spacing: 6) {
+                Label("The PlusOne filter couldn't start: \(message)", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .font(.callout)
+                Button("Try Again") { filter.activate() }
+            }
         }
     }
 
