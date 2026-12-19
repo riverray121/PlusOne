@@ -30,8 +30,9 @@ enforced breaks, and an hourly allowance. Screen Time's blocking APIs
 - When a break or the allowance closes a site, the filter cuts its open
   connections and the floating window shows why and for how long.
 - The Mac app owns rules and timing and pushes each site's open or closed
-  state to the filter. Without a policy from the app the filter keeps the
-  last one it received, or keeps the default sites closed.
+  state to the filter at least every few seconds. When pushes stop for
+  30 seconds (the app quit, crashed or lost its link), the filter keeps the
+  last sites it received, or the default sites, all closed.
 - Turning the filter off takes System Settings and an administrator
   password; while it is off, the menu-bar icon shows a warning.
 - The app lives in the menu bar, shows each site's state and remaining
