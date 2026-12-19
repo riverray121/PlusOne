@@ -122,6 +122,91 @@ print(l.contains { ($0[kCGWindowOwnerName as String] as? String) == "PlusOne" &&
     return out.strip() == "true"
 
 
+# MARK: Visual checks
+
+ARTIFACTS = None  # set in main: folder for screenshots a person reviews after the run
+
+
+def panel_rects():
+    """On-screen PlusOne panels as (x, y, w, h), origin at the top left of the main screen."""
+    out = swift('''
+import CoreGraphics
+let l = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]
+for w in l where (w[kCGWindowOwnerName as String] as? String) == "PlusOne" && ((w[kCGWindowLayer as String] as? Int) ?? 0) > 0 {
+    let b = w[kCGWindowBounds as String] as! [String: Double]
+    if b["Width"]! > 300 { print(Int(b["X"]!), Int(b["Y"]!), Int(b["Width"]!), Int(b["Height"]!)) }
+}''')
+    return [tuple(map(int, line.split())) for line in out.splitlines() if line.strip()]
+
+
+def capture(rect, name):
+    """Screenshot of a screen area, kept in the artifacts folder. None without Screen Recording."""
+    path = f"{ARTIFACTS}/{name}.png"
+    x, y, w, h = rect
+    run("screencapture", "-x", "-R", f"{x},{y},{w},{h}", path)
+    try:
+        import os
+        return path if os.path.getsize(path) > 1000 else None
+    except OSError:
+        return None
+
+
+def edge_fraction(path, rgb, tolerance=24):
+    """Share of pixels in the outer band of an image (the middle half left out, where the
+    gate's text sits) within `tolerance` of `rgb`."""
+    out = swift(f'''
+import AppKit
+let img = NSImage(contentsOfFile: CommandLine.arguments[1])!.cgImage(forProposedRect: nil, context: nil, hints: nil)!
+let w = img.width, h = img.height
+var px = [UInt8](repeating: 0, count: w * h * 4)
+let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                    space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+var hit = 0, all = 0
+for y in stride(from: 0, to: h, by: 4) {{
+    for x in stride(from: 0, to: w, by: 4) {{
+        if x > w / 4 && x < w * 3 / 4 && y > h / 4 && y < h * 3 / 4 {{ continue }}
+        let i = (y * w + x) * 4
+        all += 1
+        if abs(Int(px[i]) - {rgb[0]}) <= {tolerance} && abs(Int(px[i + 1]) - {rgb[1]}) <= {tolerance} && abs(Int(px[i + 2]) - {rgb[2]}) <= {tolerance} {{ hit += 1 }}
+    }}
+}}
+print(Double(hit) / Double(max(all, 1)))''', path)
+    return float(out.strip())
+
+
+def page_area(s, tab):
+    """The browser's page area on screen, measured from inside a page of that window."""
+    m = json.loads(s.js(tab, "JSON.stringify([screenX, screenY + (outerHeight - innerHeight), innerWidth, innerHeight])"))
+    return tuple(int(v) for v in m)
+
+
+def assert_cover_fills(s, tab, name):
+    """The in-page gate covers the whole page, on top, in the system appearance,
+    with no page content showing through."""
+    hits = s.js(tab, "var g=document.getElementById('plusone-gate');"
+                     "[[2,2],[innerWidth-30,2],[2,innerHeight-2],[innerWidth-30,innerHeight-2],[innerWidth/2,innerHeight/2]]"
+                     ".map(function(p){return document.elementFromPoint(p[0],p[1])===g}).join(',')")
+    assert hits == "true,true,true,true,true", f"gate is not on top everywhere ({hits})"
+    dark = s.js(tab, "String(matchMedia('(prefers-color-scheme: dark)').matches)") == "true"
+    shot = capture(page_area(s, tab), name)
+    if shot is None:
+        print(f"      note: no screenshot for {name} (Screen Recording not granted); pixel check skipped")
+        return
+    rgb = (30, 30, 30) if dark else (255, 255, 255)
+    share = edge_fraction(shot, rgb)
+    assert share > 0.97, f"page content shows through the gate: only {share:.0%} of the edge is gate color ({shot})"
+
+
+def assert_panel_matches(area):
+    rects = panel_rects()
+    assert len(rects) == 1, f"expected one panel on screen, found {rects}"
+    px, py, pw, ph = rects[0]
+    ax, ay, aw, ah = area
+    off = max(abs(px - ax), abs(py - ay), abs(pw - aw), abs(ph - ah))
+    assert off <= 4, f"panel {rects[0]} does not match the page area {area} (off by {off} pt)"
+
+
 class Safari:
     """One Safari window owned by the run."""
 
@@ -218,6 +303,8 @@ def b2_b3_break_then_opens_without_countdown(s):
     s.select(s.x_tab)
     wait_for("X break", lambda: kind("X") == "onBreak", 30)
     wait_for("gate on the X tab", lambda: "on a break" in s.gate_text(s.x_tab), 5)
+    time.sleep(0.6)
+    assert_cover_fills(s, s.x_tab, "x-break")
     wait_for("X open after the break", lambda: kind("X") == "open", 15)
     wait_for("gate removed", lambda: s.gate_text(s.x_tab) == "", 5)
 
@@ -234,6 +321,8 @@ def b6_hourly_allowance(s):
     s.select(s.x_tab)
     wait_for("X allowance spent", lambda: kind("X") == "allowanceSpent", 60)
     wait_for("allowance gate", lambda: "done for this hour" in s.gate_text(s.x_tab), 5)
+    time.sleep(0.6)
+    assert_cover_fills(s, s.x_tab, "x-allowance-spent")
 
 
 def d1_shorts_link_goes_home(s):
@@ -262,6 +351,7 @@ def b4_b8_c1_c2_short_break_pauses_video(s):
     wait_for("video paused", lambda: s.js(s.yt_tab, "String(document.querySelector('video').paused)") == "true", 3)
     text = wait_for("gate text", lambda: s.gate_text(s.yt_tab), 5)
     assert "on a break" in text and ":" in text, f"gate must show title and clock, got {text!r}"
+    assert_cover_fills(s, s.yt_tab, "youtube-short-break")
     dark = s.js(s.yt_tab, "String(matchMedia('(prefers-color-scheme: dark)').matches)") == "true"
     bg = s.js(s.yt_tab, "getComputedStyle(document.getElementById('plusone-gate').shadowRoot.querySelector('.b')).backgroundColor")
     assert (bg == "rgb(255, 255, 255)") != dark, f"gate background {bg} does not match dark={dark}"
@@ -277,6 +367,61 @@ def f1_f2_state_and_rules_survive_relaunch(s):
     assert st["kind"] == "onBreak" and abs(st["remaining"] - (before - 3)) < 4, f"break lost across relaunch: {st}"
     ids = [r["id"] for r in json.loads(read_pref("siteRules"))]
     assert ids == [X_ID, YT_ID], f"rules changed across relaunch: {ids}"
+
+
+def v1_v6_floating_panel(s):
+    """X's allowance is spent (B6), so a new x.com tab is refused while empty and held
+    behind the floating panel."""
+    area = page_area(s, s.other_tab)
+    s.held = s.new_tab("https://x.com/")
+    wait_for("panel over the held tab", lambda: len(panel_rects()) == 1, 5)
+    time.sleep(0.5)
+    assert_panel_matches(area)                                              # V1 geometry
+    capture(area, "panel-held-tab")
+
+    bounds = [int(v) for v in s.tell("return bounds").split(", ")]
+    try:
+        s.tell(f"set bounds to {{{bounds[0] + 60}, {bounds[1] + 40}, {bounds[2] - 80}, {bounds[3] - 60}}}")
+        time.sleep(0.6)
+        assert_panel_matches(page_area(s, s.other_tab))                     # V2 follows move and resize
+    finally:
+        s.tell(f"set bounds to {{{', '.join(map(str, bounds))}}}")
+    time.sleep(0.6)
+
+    osa('tell application "Finder" to activate')                            # V3 another app in front
+    try:
+        wait_for("panel hidden behind another app", lambda: panel_rects() == [], 3)
+    finally:
+        s.front()
+    wait_for("panel back with Safari", lambda: len(panel_rects()) == 1, 3)
+
+    run("open", "-a", "Mission Control")                                    # V4 Mission Control
+    try:
+        time.sleep(1.2)
+        assert panel_rects() == [], "panel floats over Mission Control"
+    finally:
+        run("open", "-a", "Mission Control")
+        time.sleep(1)
+    s.front()
+
+    s.select(s.other_tab)                                                   # V5 another tab
+    wait_for("panel hidden on a normal tab", lambda: panel_rects() == [], 3)
+    s.select(s.held)
+    wait_for("panel back on the held tab", lambda: len(panel_rects()) == 1, 3)
+
+    try:                                                                    # V6 full screen
+        osa('tell application "System Events" to keystroke "f" using {control down, command down}')
+    except Exception as e:
+        raise Skip(f"full screen needs Accessibility for this terminal ({e})")
+    try:
+        time.sleep(2.5)
+        rects = panel_rects()
+        assert len(rects) == 1, f"no panel over the held tab in full screen ({rects})"
+        capture((0, 0, 3000, 2000), "panel-full-screen")
+    finally:
+        osa('tell application "System Events" to keystroke "f" using {control down, command down}')
+        time.sleep(2.5)
+        s.front()
 
 
 def g1_panel_never_covers_browser_settings(s):
@@ -325,6 +470,7 @@ CASES = [
     ("B2-B3 break then open without countdown", b2_b3_break_then_opens_without_countdown, False),
     ("C3-C7 no gate on normal tabs", c3_c7_no_gate_on_normal_tabs, False),
     ("B6 hourly allowance", b6_hourly_allowance, False),
+    ("V1-V6 floating panel: geometry, move and resize, other apps, Mission Control, tabs, full screen", v1_v6_floating_panel, False),
     ("D1 Shorts link goes home", d1_shorts_link_goes_home, False),
     ("D2 Shorts hiding style", d2_shorts_hidden_style, False),
     ("B4-B8-C1-C2 short break pauses video, gate renders", b4_b8_c1_c2_short_break_pauses_video, False),
@@ -347,6 +493,9 @@ def main():
     except Exception as e:
         sys.exit(f"Safari refuses scripts; turn on Developer > Allow JavaScript from Apple Events. ({e})")
 
+    global ARTIFACTS
+    ARTIFACTS = tempfile.mkdtemp(prefix="plusone-e2e-")
+    print(f"Screenshots for review: {ARTIFACTS}")
     saved_rules, saved_states = read_pref("siteRules"), read_pref("siteStates")
     safari = None
     results = []

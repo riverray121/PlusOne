@@ -113,6 +113,24 @@ Test rules:
 | F11 | Filter update | Install a build whose filter version is higher | The new filter takes over without a restart; the app reconnects | manual |
 | F12 | Domains field input | Type "x.", "x.com,", paste a full URL, type a bare word | Typing is not rewritten; URLs keep the host only; bare words are rejected | manual |
 
+### V. Visual
+
+The runner saves a screenshot of every gate state to a temporary folder it names at the start, for a person to look over after the run. Pixel checks need Screen Recording for the terminal running the suite; without it they are reported and skipped.
+
+| Id | Case | Expected | Mode |
+|---|---|---|---|
+| V1 | Panel geometry | The floating panel matches the browser's page area (measured from inside a page of that window) within 4 pt; toolbar and tabs stay uncovered | auto |
+| V2 | Window moved and resized | The panel follows within half a second | auto |
+| V3 | Another app in front | The panel hides; it returns when the browser comes back | auto |
+| V4 | Mission Control | The panel is not on screen | auto |
+| V5 | Switching to a normal tab and back | The panel hides and returns | auto |
+| V6 | Full screen | A panel covers the held tab in full screen | auto |
+| V7 | In-page gate coverage | The gate is the top element at all four corners and the center, and the page's edges are gate color only (no content showing through) | auto |
+| V8 | Light and dark | Gate colors follow the system appearance | auto |
+| V9 | Desktop switching animation | The gate moves with the window and does not float over the transition | manual |
+| V10 | Gate text | Title, clock and detail are legible and centered at small and large window sizes | manual (review the screenshots) |
+| V11 | Settings window and menu bar panel | Text wraps instead of truncating; controls align; light and dark both legible | manual |
+
 ### G. Timing boundaries (unit tests in `Tests/Mac/SiteEngineEdgeTests.swift`)
 
 | Case | Expected |
