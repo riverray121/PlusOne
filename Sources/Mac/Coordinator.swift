@@ -82,7 +82,8 @@ final class Coordinator {
         let until: Date?
         switch status {
         case .open: until = nil
-        case .closed: until = now
+        // A closed site has no clock running; 0 tells the cover to show none.
+        case .closed: until = Date(timeIntervalSince1970: 0)
         case .countingDown(let remaining), .onBreak(let remaining): until = now.addingTimeInterval(remaining)
         case .allowanceSpent(let date): until = date
         }

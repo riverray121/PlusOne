@@ -175,7 +175,7 @@ final class BrowserWatcher {
     struct Cover: Equatable {
         var title: String
         var detail: String
-        // When the clock reaches zero, in seconds since 1970.
+        // When the clock reaches zero, in seconds since 1970; 0 shows no clock.
         var until: Int
     }
 
@@ -264,9 +264,10 @@ final class BrowserWatcher {
       r.appendChild(st);
       var b=document.createElement('div');b.className='b';r.appendChild(b);
       function el(k,text){var e=document.createElement('div');e.className=k;e.textContent=text;b.appendChild(e);return e}
-      el('s','PlusOne');el('t',s.title);var c=el('c','');el('s',s.detail);
+      el('s','PlusOne');el('t',s.title);var c=s.until?el('c',''):null;el('s',s.detail);
       function tick(){
         document.querySelectorAll('video,audio').forEach(function(m){m.pause()});
+        if(!c)return;
         var n=Math.max(0,Math.ceil((s.until-Date.now())/1000));
         c.textContent=n>=3600?Math.floor(n/3600)+':'+String(Math.floor(n%3600/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0'):Math.floor(n/60)+':'+String(n%60).padStart(2,'0');
       }

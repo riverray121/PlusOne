@@ -153,7 +153,8 @@ enum GateText {
 
     static func detail(_ status: SiteStatus) -> String {
         switch status {
-        case .closed, .countingDown, .open: return "The page loads when the timer ends."
+        case .closed: return "The countdown starts when you come back to this tab."
+        case .countingDown, .open: return "The page loads when the timer ends."
         case .onBreak: return "You've used it for a while. It opens again when the break ends."
         case .allowanceSpent: return "You've used this hour's allowance. It resets at the top of the hour."
         }

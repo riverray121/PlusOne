@@ -128,7 +128,10 @@ struct MenuContent: View {
         let now = store.now
         var text: String
         switch store.status(of: rule, at: now) {
-        case .closed: text = "Closed. Opens after a \(clock(TimeInterval(rule.countdownSeconds))) countdown."
+        case .closed:
+            text = rule.countdownSeconds == 0
+                ? "Closed. Opens when you visit it."
+                : "Closed. Opens after a \(clock(TimeInterval(rule.countdownSeconds))) countdown."
         case .countingDown(let remaining): text = "Opening in \(clock(remaining))."
         case .open: text = "Open."
         case .onBreak(let remaining): text = "On a break for \(clock(remaining))."

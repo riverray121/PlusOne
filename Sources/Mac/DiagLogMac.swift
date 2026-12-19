@@ -1,8 +1,8 @@
 import Foundation
 
 // Append-only diagnostic log for PlusOne for Mac at
-// ~/Library/Containers/com.riverray.PlusOneMac/Data/Library/Logs/plusone.log,
-// capped by rolling over to plusone.1.log.
+// ~/Library/Logs/plusone.log (the app is not sandboxed), capped by rolling
+// over to plusone.1.log.
 enum DiagLogMac {
     private static let maxBytes = 2 * 1024 * 1024
     private static let queue = DispatchQueue(label: "com.riverray.plusone.mac.log")
