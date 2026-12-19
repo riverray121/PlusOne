@@ -13,6 +13,9 @@ final class GatePanel {
 
     private var follow: Timer?
     private var followed: (pid: pid_t, toolbar: CGFloat)?
+    // When the shown panel was first found on a space other than the
+    // active one, as after the browser window goes full screen.
+    private var offSpaceSince: Date?
 
     func show(name: String, status: SiteStatus, over contentFrame: CGRect?, pid: pid_t, toolbar: CGFloat) {
         model.name = name
@@ -29,8 +32,9 @@ final class GatePanel {
             window.hasShadow = false
             // Stays on the desktop it was shown on, so it slides away with
             // the browser when switching desktops instead of floating over
-            // the transition.
-            window.collectionBehavior = [.managed, .fullScreenAuxiliary]
+            // the transition; each time it is shown it joins the active
+            // desktop or full-screen space.
+            window.collectionBehavior = [.managed, .moveToActiveSpace, .fullScreenAuxiliary]
             window.isMovable = false
             window.contentView = NSHostingView(rootView: GateView(model: model))
             self.window = window
@@ -38,6 +42,20 @@ final class GatePanel {
         guard let window else { return }
         if window.frame != frame { window.setFrame(frame, display: true) }
         if !window.isVisible, !Self.missionControlOpen() { window.orderFrontRegardless() }
+        // A panel left on another space moves to this one once the browser's
+        // window has been on screen here for a moment. The wait keeps a
+        // desktop switch in progress from pulling the panel along.
+        if window.isVisible, !window.isOnActiveSpace, Self.frontWindowContent(pid: pid, toolbar: toolbar) != nil {
+            let since = offSpaceSince ?? Date()
+            offSpaceSince = since
+            if Date().timeIntervalSince(since) > 0.6 {
+                offSpaceSince = nil
+                window.orderOut(nil)
+                window.orderFrontRegardless()
+            }
+        } else {
+            offSpaceSince = nil
+        }
         // Track the browser window while it moves or resizes.
         if follow == nil {
             follow = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
@@ -47,6 +65,7 @@ final class GatePanel {
     }
 
     func hide() {
+        offSpaceSince = nil
         window?.orderOut(nil)
         follow?.invalidate()
         follow = nil
