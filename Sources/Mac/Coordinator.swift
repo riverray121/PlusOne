@@ -12,9 +12,9 @@ final class Coordinator {
     private let watcher = BrowserWatcher()
     private let panel = GatePanel()
     private var tick: Timer?
-    // Browser whose front tab was held at the gate, reloaded when it opens
-    // if the tab shows an error page.
-    private var heldBrowser: String?
+    // When each tab was last reloaded off an error page, so a site that is
+    // down is retried every few seconds rather than on every poll.
+    private var reloadedAt: [String: Date] = [:]
     // A site the filter refused while the front tab had no page, as when
     // the site is typed into a new tab. A refused page never commits, so the
     // tab stays empty; the gate shows for this site whenever that tab is in
@@ -111,12 +111,6 @@ final class Coordinator {
             store.startCountdown(siteId: rule.id)
         }
         let front = NSWorkspace.shared.frontmostApplication
-        // A refused load in the front tab leaves the browser's error page,
-        // even when the site opens at once (no countdown, or a policy push
-        // still on its way); it is reloaded once the filter lets it through.
-        if let id = front?.bundleIdentifier, let tab = lastFront, tab.bundleId == id, rule.matches(host: tab.host) {
-            heldBrowser = id
-        }
         if let id = front?.bundleIdentifier, BrowserWatcher.isBrowser(id), let pid = front?.processIdentifier,
            let tab = lastFront, tab.bundleId == id, tab.host.isEmpty {
             if pending?.tab.tab != tab.tab { DiagLogMac.log("holding an empty tab for \(rule.name)") }
@@ -164,7 +158,6 @@ final class Coordinator {
         }
         guard let front, let rule = rule(for: front.host) else {
             panel.hide()
-            heldBrowser = nil
             return
         }
         if store.status(of: rule) == .closed { store.startCountdown(siteId: rule.id) }
@@ -172,12 +165,16 @@ final class Coordinator {
         if status.allowsUse {
             store.recordUse(siteId: rule.id)
             panel.hide()
-            if heldBrowser == front.bundleId, filter.filterAllows(siteId: rule.id) {
-                heldBrowser = nil
+            // A load refused while the site was closed (or while PlusOne was
+            // not running) leaves the browser's error page; it loads once
+            // the filter lets the site through.
+            let key = front.bundleId + "|" + front.tab
+            if front.failed, filter.filterAllows(siteId: rule.id),
+               Date().timeIntervalSince(reloadedAt[key] ?? .distantPast) > 5 {
+                reloadedAt[key] = Date()
                 watcher.reloadFrontTabIfFailed(of: front.bundleId)
             }
         } else {
-            heldBrowser = front.bundleId
             if front.covered {
                 panel.hide()
             } else {

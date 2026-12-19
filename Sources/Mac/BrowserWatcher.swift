@@ -19,6 +19,16 @@ final class BrowserWatcher {
         return scripts
     }()
 
+    // Front tab title script per browser.
+    private static func titleScript(_ bundleId: String) -> String {
+        bundleId.hasPrefix("com.apple.Safari") ? "name of current tab of front window" : "title of active tab of front window"
+    }
+
+    // Safari titles its error page this way; Chromium titles it with the host.
+    private static func isErrorPage(title: String, host: String) -> Bool {
+        title == "Failed to open page" || title == host
+    }
+
     // Script naming the front tab. Safari tabs have no id, so its tab is the
     // window id and the tab's position, which holds while tabs stay put.
     private static func tabScript(_ bundleId: String) -> String {
@@ -36,6 +46,9 @@ final class BrowserWatcher {
         var tab: String = ""
         // Whether the in-page gate covers the tab.
         var covered = false
+        // Whether the tab shows the browser's error page, as a load the
+        // filter refused leaves behind.
+        var failed = false
         // The browser window's page area in screen coordinates (origin at
         // the bottom left, as AppKit uses), below its toolbar and tabs.
         var contentFrame: CGRect?
@@ -89,7 +102,7 @@ final class BrowserWatcher {
             try
                 set c to (\(Self.frontJS(id, Self.pageScript))) as text
             end try
-            return (get \(script)) & linefeed & (item 1 of b) & "," & (item 2 of b) & "," & (item 3 of b) & "," & (item 4 of b) & linefeed & \(Self.tabScript(id)) & linefeed & c
+            return (get \(script)) & linefeed & (item 1 of b) & "," & (item 2 of b) & "," & (item 3 of b) & "," & (item 4 of b) & linefeed & \(Self.tabScript(id)) & linefeed & c & linefeed & (get \(Self.titleScript(id)))
         end tell
         """
         let toolbar = Self.toolbarHeight(id)
@@ -104,11 +117,13 @@ final class BrowserWatcher {
             let frame = lines.count > 1 ? Self.contentFrame(bounds: lines[1], toolbar: toolbar) : nil
             let tab = lines.count > 2 ? lines[2] : ""
             let covered = lines.count > 3 && lines[3] == "true"
+            let failed = !host.isEmpty && lines.count > 4
+                && Self.isErrorPage(title: lines[4...].joined(separator: "\n"), host: host)
             Task { @MainActor in
                 // Drop a reply that a newer poll or an app switch overtook.
                 guard current == self.generation,
                       NSWorkspace.shared.frontmostApplication?.bundleIdentifier == id else { return }
-                self.onFront?(Front(bundleId: id, host: host, path: path, tab: tab, covered: covered, contentFrame: frame, pid: pid, toolbarHeight: toolbar))
+                self.onFront?(Front(bundleId: id, host: host, path: path, tab: tab, covered: covered, failed: failed, contentFrame: frame, pid: pid, toolbarHeight: toolbar))
             }
         }
     }
@@ -150,11 +165,10 @@ final class BrowserWatcher {
     // loaded stays as it is, so a video keeps its place.
     func reloadFrontTabIfFailed(of bundleId: String) {
         guard let script = Self.scripts[bundleId] else { return }
-        let title = bundleId.hasPrefix("com.apple.Safari") ? "name of current tab of front window" : "title of active tab of front window"
         let source = """
         tell application id "\(bundleId)"
             set u to (get \(script))
-            return u & linefeed & (get \(title))
+            return u & linefeed & (get \(Self.titleScript(bundleId)))
         end tell
         """
         queue.async {
@@ -162,9 +176,7 @@ final class BrowserWatcher {
             let lines = (NSAppleScript(source: source)?.executeAndReturnError(&error).stringValue ?? "")
                 .components(separatedBy: "\n")
             guard lines.count > 1, let host = URL(string: lines[0])?.host else { return }
-            // Safari titles its error page this way; Chromium titles it with the host.
-            let title = lines[1]
-            guard title == "Failed to open page" || title == host || title.isEmpty else { return }
+            guard Self.isErrorPage(title: lines[1], host: host) else { return }
             let reload = "tell application id \"\(bundleId)\" to set \(script) to \"\(lines[0])\""
             NSAppleScript(source: reload)?.executeAndReturnError(&error)
         }
