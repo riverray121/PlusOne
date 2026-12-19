@@ -24,6 +24,26 @@ struct SiteRule: Codable, Identifiable, Equatable {
         return domains.contains { host == $0 || host.hasSuffix("." + $0) }
     }
 
+    // Domains typed into the rule editor, separated by commas, spaces or
+    // lines. Accepts pasted addresses (https://www.x.com/home) and keeps
+    // only their domain; drops "www." and anything that is not a domain
+    // with at least one dot, so a stray word cannot gate a whole TLD.
+    static func domains(from text: String) -> [String] {
+        var seen = Set<String>()
+        return text.split(whereSeparator: { $0 == "," || $0.isWhitespace }).compactMap { token -> String? in
+            var domain = token.lowercased()
+            if let scheme = domain.range(of: "://") { domain = String(domain[scheme.upperBound...]) }
+            domain = String(domain.prefix { $0 != "/" && $0 != ":" && $0 != "?" && $0 != "#" })
+            domain = domain.trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            if domain.hasPrefix("www.") { domain.removeFirst(4) }
+            let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789.-")
+            guard domain.contains("."), !domain.contains(".."),
+                  domain.unicodeScalars.allSatisfy(allowed.contains),
+                  seen.insert(domain).inserted else { return nil }
+            return domain
+        }
+    }
+
     static let defaults: [SiteRule] = [
         SiteRule(
             name: "X",

@@ -154,7 +154,7 @@ struct RulesView: View {
         NavigationSplitView {
             List(selection: $selection) {
                 ForEach(store.rules) { rule in
-                    Text(rule.name).tag(rule.id)
+                    Text(rule.name.isEmpty ? "Untitled" : rule.name).tag(rule.id)
                 }
             }
             .safeAreaInset(edge: .bottom) {
@@ -179,8 +179,9 @@ struct RulesView: View {
             }
             .navigationSplitViewColumnWidth(170)
         } detail: {
-            if let index = store.rules.firstIndex(where: { $0.id == selection }) {
-                RuleEditor(rule: $store.rules[index])
+            if let rule = store.rules.first(where: { $0.id == selection }) {
+                RuleEditor(rule: binding(to: rule))
+                    .id(rule.id)
             } else {
                 Text("Select a site.")
                     .foregroundStyle(.secondary)
@@ -188,30 +189,41 @@ struct RulesView: View {
         }
         .onAppear { selection = selection ?? store.rules.first?.id }
     }
+
+    // Finds the rule by id on every read and write, so an editor still on
+    // screen while its rule is deleted never indexes past the end.
+    private func binding(to rule: SiteRule) -> Binding<SiteRule> {
+        Binding(
+            get: { store.rules.first { $0.id == rule.id } ?? rule },
+            set: { edited in
+                if let index = store.rules.firstIndex(where: { $0.id == rule.id }) { store.rules[index] = edited }
+            }
+        )
+    }
 }
 
 struct RuleEditor: View {
     @Binding var rule: SiteRule
+    // The domains as typed. Kept apart from the rule so the field never
+    // rewrites text mid-word; the rule takes the parsed domains on each edit.
+    @State private var domainsText: String
 
-    private var domains: Binding<String> {
-        Binding(
-            get: { rule.domains.joined(separator: ", ") },
-            set: { text in
-                rule.domains = text
-                    .split(whereSeparator: { $0 == "," || $0 == " " || $0 == "\n" })
-                    .map { $0.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "./")) }
-                    .filter { !$0.isEmpty }
-            }
-        )
+    init(rule: Binding<SiteRule>) {
+        _rule = rule
+        _domainsText = State(initialValue: rule.wrappedValue.domains.joined(separator: ", "))
     }
 
     var body: some View {
         Form {
             Section {
                 TextField("Name", text: $rule.name)
-                TextField("Domains", text: domains, prompt: Text("x.com, twitter.com"))
+                TextField("Domains", text: $domainsText, prompt: Text("x.com, twitter.com"))
+                    .onChange(of: domainsText) { _, text in rule.domains = SiteRule.domains(from: text) }
+                    .onSubmit { domainsText = rule.domains.joined(separator: ", ") }
             } footer: {
-                Text("Subdomains are included, so youtube.com also covers m.youtube.com.")
+                Text(rule.domains.isEmpty
+                     ? "Enter a domain, such as reddit.com. Until then this rule blocks nothing."
+                     : "Blocks \(rule.domains.joined(separator: ", ")) and their subdomains.")
             }
             Section {
                 Stepper(value: $rule.countdownSeconds, in: 0...600, step: 5) {

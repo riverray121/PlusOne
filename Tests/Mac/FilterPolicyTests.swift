@@ -39,4 +39,11 @@ final class FilterPolicyTests: XCTestCase {
         XCTAssertNil(TLSServerName.parse(Data()))
         XCTAssertNil(TLSServerName.parse(clientHello(serverName: "x.com").prefix(20)))
     }
+
+    func testTypedDomainsAreCleanedUp() {
+        XCTAssertEqual(SiteRule.domains(from: "x.com, twitter.com"), ["x.com", "twitter.com"])
+        XCTAssertEqual(SiteRule.domains(from: "https://www.YouTube.com/watch?v=1\nyoutu.be"), ["youtube.com", "youtu.be"])
+        XCTAssertEqual(SiteRule.domains(from: "reddit.com:443 .reddit.com. reddit.com"), ["reddit.com"])
+        XCTAssertEqual(SiteRule.domains(from: "com, reddit, a..b, exa mple, ,"), [])
+    }
 }
