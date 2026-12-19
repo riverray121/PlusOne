@@ -92,6 +92,8 @@ final class PolicyStore: NSObject, NSXPCListenerDelegate, FilterControl {
 
     private let lock = NSLock()
     private var current: FilterPolicy
+    // When the app last pushed a policy; nil until it does after a start.
+    private var pushedAt: Date?
     private var flows: [UUID: String] = [:]
     private var app: NSXPCConnection?
     private var lastReport: [String: Date] = [:]
@@ -105,7 +107,7 @@ final class PolicyStore: NSObject, NSXPCListenerDelegate, FilterControl {
 
     var policy: FilterPolicy {
         lock.lock(); defer { lock.unlock() }
-        return current
+        return current.enforced(pushedAt: pushedAt, now: Date())
     }
 
     func remember(_ flow: NEFilterFlow, siteId: String) {
@@ -139,6 +141,7 @@ final class PolicyStore: NSObject, NSXPCListenerDelegate, FilterControl {
             Self.log.log("policy open: \(open.joined(separator: ", "), privacy: .public)")
         }
         current = policy
+        pushedAt = Date()
         // The sender is the app; reports go back over its latest connection.
         if let sender = NSXPCConnection.current() { app = sender }
         lock.unlock()

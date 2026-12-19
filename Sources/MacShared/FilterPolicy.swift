@@ -19,6 +19,24 @@ struct FilterPolicy: Codable, Equatable {
         Site(id: $0.id.uuidString, name: $0.name, domains: $0.domains, open: false)
     })
 
+    // The app pushes at least every few seconds while it runs. A policy
+    // older than this means the app quit, crashed or lost its link, and
+    // every site closes until it pushes again.
+    static let staleAfter: TimeInterval = 30
+
+    // What the filter enforces given when the app last pushed this policy
+    // (nil when it has not pushed since the filter started).
+    func enforced(pushedAt: Date?, now: Date) -> FilterPolicy {
+        guard let pushedAt, now.timeIntervalSince(pushedAt) <= Self.staleAfter else {
+            return FilterPolicy(sites: sites.map { site in
+                var site = site
+                site.open = false
+                return site
+            })
+        }
+        return self
+    }
+
     func site(for host: String) -> Site? {
         let host = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
         return sites.first { site in site.domains.contains { host == $0 || host.hasSuffix("." + $0) } }

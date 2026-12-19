@@ -30,6 +30,11 @@ struct PlusOneMacApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let server = LocalServer()
     private var coordinator: Coordinator?
+    // Keeps App Nap from slowing the app's timers: the filter closes every
+    // site when policy pushes stop, and use is counted from twice-a-second
+    // polls. Idle sleep is still allowed.
+    private let activity = ProcessInfo.processInfo.beginActivity(
+        options: .userInitiatedAllowingIdleSystemSleep, reason: "Enforcing site rules")
 
     // Opens at login. Quitting does not lift any rule: the extension keeps
     // gated sites closed while the app is unreachable, and its gate page

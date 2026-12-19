@@ -9,6 +9,16 @@ final class FilterPolicyTests: XCTestCase {
         XCTAssertNil(FilterPolicy.fallback.site(for: "notx.com"))
     }
 
+    // Quitting PlusOne while a site is open must not leave it open.
+    func testOpenSitesCloseWhenTheAppStopsPushing() {
+        var policy = FilterPolicy.fallback
+        policy.sites[0].open = true
+        let now = Date()
+        XCTAssertEqual(policy.enforced(pushedAt: now.addingTimeInterval(-5), now: now).sites[0].open, true)
+        XCTAssertEqual(policy.enforced(pushedAt: now.addingTimeInterval(-31), now: now).sites[0].open, false)
+        XCTAssertEqual(policy.enforced(pushedAt: nil, now: now).sites[0].open, false)
+    }
+
     func testTrailingDotHostsMatch() {
         XCTAssertNotNil(FilterPolicy.fallback.site(for: "x.com."))
     }
