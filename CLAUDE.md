@@ -24,6 +24,7 @@ Only the ACTIVE milestone is current; ignore shipped ones unless asked.
 - Test (Mac): `xcodebuild test -project PlusOne.xcodeproj -scheme PlusOneMacTests -destination 'platform=macOS'``
   (unit tests in `Tests/`: shield plan, break windows, anti-tamper gate,
   unlock gates, face decision, depth metrics, formatting; no device needed)
+- End-to-end (Mac): `python3 scripts/mac-e2e.py` drives the installed app and Safari; manual cases in `docs/milestone-5-mac-companion/test-plan.md`
 - Run: from Xcode, on a physical iPhone (Screen Time APIs do not work in the simulator)
 - Device log: `xcrun devicectl device copy from --device <udid> --domain-type appGroupDataContainer --domain-identifier group.com.riverray.plusone --source Library/Logs --destination <dir>`
 
