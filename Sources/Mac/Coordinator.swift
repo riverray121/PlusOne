@@ -25,6 +25,9 @@ final class Coordinator {
     private var lastFront: BrowserWatcher.Front?
     // The in-page cover last sent for each site, nil while it is open.
     private var covers: [UUID: BrowserWatcher.Cover] = [:]
+    // Each rule's domains as of the last policy push, so pages on a domain
+    // that leaves a rule, or on a deleted rule's domains, lose their cover.
+    private var coveredDomains: [UUID: [String]] = [:]
     // When a cover was last sent for a front tab it did not cover yet.
     private var lastCoverRetry = Date.distantPast
     private var ticks = 0
@@ -48,12 +51,29 @@ final class Coordinator {
     private func pushPolicy() {
         let now = Date()
         ticks += 1
+        clearDroppedCovers()
         filter.push(FilterPolicy(sites: store.rules.map { rule in
             let status = store.status(of: rule, at: now)
             updateCover(rule, status, now: now)
             return FilterPolicy.Site(id: rule.id.uuidString, name: rule.name, domains: rule.domains,
                                      open: status.allowsUse)
         }))
+    }
+
+    // Removes the cover from domains no rule gates any more, and resends a
+    // changed rule's cover to its current domains.
+    private func clearDroppedCovers() {
+        let domains = Dictionary(uniqueKeysWithValues: store.rules.map { ($0.id, $0.domains) })
+        for (id, old) in coveredDomains where domains[id] != old {
+            let dropped = old.filter { !(domains[id] ?? []).contains($0) }
+            if !dropped.isEmpty { watcher.setCover(nil, on: dropped) }
+            covers[id] = nil
+        }
+        coveredDomains = domains
+        if let pending, domains[pending.rule.id] == nil {
+            self.pending = nil
+            panel.hide()
+        }
     }
 
     // Sends the in-page cover when it changes, and every few seconds while a
@@ -90,6 +110,12 @@ final class Coordinator {
             store.startCountdown(siteId: rule.id)
         }
         let front = NSWorkspace.shared.frontmostApplication
+        // A refused load in the front tab leaves the browser's error page,
+        // even when the site opens at once (no countdown, or a policy push
+        // still on its way); it is reloaded once the filter lets it through.
+        if let id = front?.bundleIdentifier, let tab = lastFront, tab.bundleId == id, rule.matches(host: tab.host) {
+            heldBrowser = id
+        }
         if let id = front?.bundleIdentifier, BrowserWatcher.isBrowser(id), let pid = front?.processIdentifier,
            let tab = lastFront, tab.bundleId == id, tab.host.isEmpty {
             if pending?.tab.tab != tab.tab { DiagLogMac.log("holding an empty tab for \(rule.name)") }
@@ -109,13 +135,21 @@ final class Coordinator {
         }
         // The held tab is in front: gate it until its site opens, or drop the
         // hold once the tab has gone somewhere else.
-        if let pending, let front, front.bundleId == pending.tab.bundleId, front.tab == pending.tab.tab {
+        if let held = pending, let front, front.bundleId == held.tab.bundleId, front.tab == held.tab.tab {
             self.pending = nil
-            if front.host == pending.tab.host {
+            if front.host == held.tab.host {
+                // The rule as it is now, in case its domains were edited.
+                let rule = store.rules.first { $0.id == held.rule.id } ?? held.rule
+                let pending = (rule: rule, tab: held.tab)
+                // A hold left in the background past its site's idle close
+                // counts down again rather than waiting on a closed site.
+                if store.status(of: rule) == .closed { store.startCountdown(siteId: rule.id) }
                 let status = store.status(of: pending.rule)
                 if status.allowsUse, filter.filterAllows(siteId: pending.rule.id) {
                     panel.hide()
-                    watcher.open("https://\(pending.rule.domains.first ?? "")", in: front.bundleId)
+                    if let domain = pending.rule.domains.first {
+                        watcher.open("https://\(domain)", in: front.bundleId)
+                    }
                 } else {
                     // Open but not yet confirmed by the filter: keep holding
                     // the tab and tell the filter now.
