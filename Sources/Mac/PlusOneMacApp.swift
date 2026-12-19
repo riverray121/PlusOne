@@ -69,6 +69,7 @@ struct MenuContent: View {
                     Label("The Safari extension is off, so Safari isn't blocked.", systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
                         .font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
                     Button("Turn It On in Safari") {
                         SFSafariApplication.showPreferencesForExtension(withIdentifier: SiteStore.safariExtensionId)
                     }
@@ -81,6 +82,7 @@ struct MenuContent: View {
                     Text(statusText(rule))
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Divider()
@@ -92,6 +94,7 @@ struct MenuContent: View {
             Text("Quitting keeps gated sites closed until PlusOne is open again.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(14)
         .frame(width: 260)
@@ -106,6 +109,7 @@ struct MenuContent: View {
                 Label("Allow the PlusOne filter in System Settings to block sites in every browser.", systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
                     .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
                 Button("Open System Settings") {
                     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension")!)
                 }
@@ -115,6 +119,7 @@ struct MenuContent: View {
                 Label("The PlusOne filter is off, so sites aren't blocked.", systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
                     .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
                 Button("Turn It On") { filter.activate() }
             }
         case .failed(let message):
@@ -122,6 +127,7 @@ struct MenuContent: View {
                 Label("The PlusOne filter couldn't start: \(message)", systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
                     .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
                 Button("Try Again") { filter.activate() }
             }
         }
@@ -234,14 +240,16 @@ struct RuleEditor: View {
             } footer: {
                 Text(rule.domains.isEmpty
                      ? "Enter a domain, such as reddit.com. Until then this rule blocks nothing."
-                     : "Blocks \(rule.domains.joined(separator: ", ")) and their subdomains.")
+                     : rule.domains.count == 1
+                         ? "Blocks \(rule.domains[0]) and its subdomains."
+                         : "Blocks \(rule.domains.joined(separator: ", ")) and their subdomains.")
             }
             Section {
                 Stepper(value: $rule.countdownSeconds, in: 0...600, step: 5) {
                     LabeledContent("Countdown before opening", value: "\(rule.countdownSeconds) s")
                 }
                 minutesStepper("Use before a break", value: $rule.useBeforeBreakSeconds, off: "No breaks")
-                minutesStepper("Break length", value: $rule.breakSeconds, off: "None")
+                minutesStepper("Break length", value: $rule.breakSeconds, off: "None", from: 1)
                     .disabled(rule.useBeforeBreakSeconds == 0)
                 // 60 minutes an hour would be no limit, which 0 already means.
                 minutesStepper("Allowed per hour", value: $rule.hourlyAllowanceSeconds, off: "Unlimited", upTo: 59)
@@ -262,8 +270,9 @@ struct RuleEditor: View {
         .padding()
     }
 
-    private func minutesStepper(_ title: String, value: Binding<Int>, off: String, upTo maximum: Int = 240) -> some View {
-        Stepper(value: Binding(get: { value.wrappedValue / 60 }, set: { value.wrappedValue = $0 * 60 }), in: 0...maximum) {
+    private func minutesStepper(_ title: String, value: Binding<Int>, off: String, from minimum: Int = 0,
+                                upTo maximum: Int = 240) -> some View {
+        Stepper(value: Binding(get: { value.wrappedValue / 60 }, set: { value.wrappedValue = $0 * 60 }), in: minimum...maximum) {
             LabeledContent(title, value: value.wrappedValue == 0 ? off : "\(value.wrappedValue / 60) min")
         }
     }
