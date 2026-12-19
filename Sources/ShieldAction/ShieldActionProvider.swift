@@ -11,6 +11,11 @@ class ShieldActionProvider: ShieldActionDelegate {
     // removes and re-adds notifications, so rapid taps stack that work.
     private static let repeatWindow: TimeInterval = 10
 
+    // The shield stays on screen, unresponsive, until the completion handler
+    // runs. When the notification system stalls, the shield answers anyway
+    // after this long rather than waiting on it.
+    private static let responseDeadline: TimeInterval = 1
+
     private func requestUnlock(_ target: UnlockTarget, completionHandler: @escaping (ShieldActionResponse) -> Void) {
         let store = SharedStore.shared
         let now = Date()
@@ -24,13 +29,17 @@ class ShieldActionProvider: ShieldActionDelegate {
         store.pendingUnlock = target
         store.lastUnlockRequestAt = now
         DiagLog.logNow("shield action: unlock requested for \(target.displayNoun)")
+        let respond = Once { completionHandler(.close) }
+        DispatchQueue.global().asyncAfter(deadline: .now() + Self.responseDeadline) {
+            if respond.run() { DiagLog.logNow("shield action: notification system slow; closed the shield without waiting") }
+        }
         Notifier.post(
             kind: AppGroup.unlockNotificationId,
             title: "Unlock with a selfie",
             body: "Tap to take a selfie with someone and unlock this \(target.displayNoun)."
         ) {
             DiagLog.logNow(String(format: "shield action: unlock notification posted after %.0f ms", Date().timeIntervalSince(now) * 1000))
-            completionHandler(.close)
+            respond.run()
         }
     }
 
@@ -68,5 +77,23 @@ class ShieldActionProvider: ShieldActionDelegate {
         default:
             completionHandler(.close)
         }
+    }
+}
+
+// Runs its action the first time `run` is called, from any thread.
+private final class Once: @unchecked Sendable {
+    private let lock = NSLock()
+    private var action: (() -> Void)?
+    init(_ action: @escaping () -> Void) { self.action = action }
+
+    // True when this call ran the action.
+    @discardableResult
+    func run() -> Bool {
+        lock.lock()
+        let action = self.action
+        self.action = nil
+        lock.unlock()
+        action?()
+        return action != nil
     }
 }

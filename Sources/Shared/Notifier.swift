@@ -8,7 +8,8 @@ import UserNotifications
 // under it. A request that reuses the identifier of a notification still in
 // Notification Center updates that entry in place and presents no banner,
 // so an unread earlier alert would swallow the new one. Older delivered
-// notifications of the same kind are removed so only the newest remains.
+// notifications of the same kind are removed so only the newest remains,
+// after the new one is added, so the completion waits on one call only.
 enum Notifier {
     static func post(kind: String, title: String, body: String, completion: (() -> Void)? = nil) {
         let center = UNUserNotificationCenter.current()
@@ -21,10 +22,13 @@ enum Notifier {
             content: content,
             trigger: nil
         )
-        center.getDeliveredNotifications { delivered in
-            let stale = delivered.map(\.request.identifier).filter { matches($0, kind: kind) }
-            center.removeDeliveredNotifications(withIdentifiers: stale)
-            center.add(request) { _ in completion?() }
+        center.add(request) { _ in
+            completion?()
+            center.getDeliveredNotifications { delivered in
+                let stale = delivered.map(\.request.identifier)
+                    .filter { matches($0, kind: kind) && $0 != request.identifier }
+                center.removeDeliveredNotifications(withIdentifiers: stale)
+            }
         }
     }
 
