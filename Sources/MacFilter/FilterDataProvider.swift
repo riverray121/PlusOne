@@ -68,6 +68,13 @@ final class FilterDataProvider: NEFilterDataProvider {
         return NEFilterDataVerdict(passBytes: readBytes.count, peekBytes: Self.inboundPeek)
     }
 
+    // A finished flow leaves the table, so it stays small enough that open
+    // flows are never forgotten and left uncut when their site closes.
+    override func handleInboundDataComplete(for flow: NEFilterFlow) -> NEFilterDataVerdict {
+        PolicyStore.shared.forget(flow)
+        return .allow()
+    }
+
     private func verdict(for host: String, flow: NEFilterFlow) -> NEFilterNewFlowVerdict {
         guard let site = PolicyStore.shared.policy.site(for: host) else { return .allow() }
         // Gated sites never get QUIC, open or not. A browser keeps a QUIC
@@ -114,6 +121,11 @@ final class PolicyStore: NSObject, NSXPCListenerDelegate, FilterControl {
         lock.lock(); defer { lock.unlock() }
         flows[flow.identifier] = siteId
         if flows.count > 4096 { flows.removeAll() }
+    }
+
+    func forget(_ flow: NEFilterFlow) {
+        lock.lock(); defer { lock.unlock() }
+        flows[flow.identifier] = nil
     }
 
     func siteId(of flow: NEFilterFlow) -> String? {
