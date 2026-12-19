@@ -189,4 +189,17 @@ final class SiteEngineTests: XCTestCase {
         let engine = SiteEngine(rule: rule)
         XCTAssertEqual(engine.status(engine.startCountdown(SiteState(), at: at(0)), at: at(0)), .open)
     }
+
+    // A site used earlier and closed for idling reopens at once with no
+    // countdown, rather than counting its old use as idle time.
+    func testZeroCountdownReopensAfterIdleClose() {
+        var rule = SiteRule.defaults[0]
+        rule.countdownSeconds = 0
+        let engine = SiteEngine(rule: rule)
+        var state = engine.startCountdown(SiteState(), at: at(0))
+        state = engine.recordUse(state, at: at(0))
+        XCTAssertEqual(engine.status(state, at: at(300)), .closed)
+        state = engine.startCountdown(state, at: at(300))
+        XCTAssertEqual(engine.status(state, at: at(300)), .open)
+    }
 }

@@ -61,7 +61,13 @@ struct SiteEngine {
         var state = normalized(state, at: now)
         guard status(state, at: now) == .closed else { return state }
         state.countdownEnds = now.addingTimeInterval(TimeInterval(rule.countdownSeconds))
-        if rule.countdownSeconds == 0 { state.open = true; state.countdownEnds = nil }
+        // No countdown opens the site now. Opening counts as use, or an old
+        // last use would read as idle time and close it again at once.
+        if rule.countdownSeconds == 0 {
+            state.open = true
+            state.countdownEnds = nil
+            state.lastUse = now
+        }
         return state
     }
 
