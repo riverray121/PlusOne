@@ -243,7 +243,8 @@ struct RuleEditor: View {
                 minutesStepper("Use before a break", value: $rule.useBeforeBreakSeconds, off: "No breaks")
                 minutesStepper("Break length", value: $rule.breakSeconds, off: "None")
                     .disabled(rule.useBeforeBreakSeconds == 0)
-                minutesStepper("Allowed per hour", value: $rule.hourlyAllowanceSeconds, off: "Unlimited")
+                // 60 minutes an hour would be no limit, which 0 already means.
+                minutesStepper("Allowed per hour", value: $rule.hourlyAllowanceSeconds, off: "Unlimited", upTo: 59)
             } footer: {
                 Text("A break starts after that much continuous use. Stepping away for at least the break length counts as the break. The hourly allowance resets at the top of each hour.")
             }
@@ -261,8 +262,8 @@ struct RuleEditor: View {
         .padding()
     }
 
-    private func minutesStepper(_ title: String, value: Binding<Int>, off: String) -> some View {
-        Stepper(value: Binding(get: { value.wrappedValue / 60 }, set: { value.wrappedValue = $0 * 60 }), in: 0...240) {
+    private func minutesStepper(_ title: String, value: Binding<Int>, off: String, upTo maximum: Int = 240) -> some View {
+        Stepper(value: Binding(get: { value.wrappedValue / 60 }, set: { value.wrappedValue = $0 * 60 }), in: 0...maximum) {
             LabeledContent(title, value: value.wrappedValue == 0 ? off : "\(value.wrappedValue / 60) min")
         }
     }
