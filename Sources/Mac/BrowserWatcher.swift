@@ -153,6 +153,32 @@ final class BrowserWatcher {
         }
     }
 
+    // Hosts of every tab in the browser's windows, lowercased; empty
+    // hosts are left out.
+    func tabHosts(in bundleId: String, reply: @escaping @MainActor ([String]) -> Void) {
+        guard Self.scripts[bundleId] != nil else { return }
+        let source = """
+        tell application id "\(bundleId)"
+            set out to ""
+            repeat with w in windows
+                repeat with t in tabs of w
+                    try
+                        set out to out & (URL of t) & linefeed
+                    end try
+                end repeat
+            end repeat
+            return out
+        end tell
+        """
+        queue.async {
+            var error: NSDictionary?
+            let hosts = (NSAppleScript(source: source)?.executeAndReturnError(&error).stringValue ?? "")
+                .components(separatedBy: "\n")
+                .compactMap { URL(string: $0)?.host?.lowercased() }
+            Task { @MainActor in reply(hosts) }
+        }
+    }
+
     // Runs a script in the front tab, inside a tell block for the browser.
     private static func frontJS(_ bundleId: String, _ js: String) -> String {
         bundleId.hasPrefix("com.apple.Safari")

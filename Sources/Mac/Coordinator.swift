@@ -111,12 +111,20 @@ final class Coordinator {
             store.startCountdown(siteId: rule.id)
         }
         let front = NSWorkspace.shared.frontmostApplication
-        if let id = front?.bundleIdentifier, BrowserWatcher.isBrowser(id), let pid = front?.processIdentifier,
-           let tab = lastFront, tab.bundleId == id, tab.host.isEmpty {
-            if pending?.tab.tab != tab.tab { DiagLogMac.log("holding an empty tab for \(rule.name)") }
-            pending = (rule, tab)
-            panel.show(name: rule.name, status: store.status(of: rule), over: nil,
-                       pid: pid, toolbar: BrowserWatcher.toolbarHeight(id))
+        guard let id = front?.bundleIdentifier, BrowserWatcher.isBrowser(id), let pid = front?.processIdentifier,
+              let tab = lastFront, tab.bundleId == id, tab.host.isEmpty,
+              pending?.tab.tab != tab.tab || pending?.rule.id != rule.id else { return }
+        // A tab of this site elsewhere in the browser may have sent the
+        // refused request (pages keep fetching in the background), so the
+        // empty tab is held only when no other tab shows the site.
+        watcher.tabHosts(in: id) { [weak self] hosts in
+            guard let self, !hosts.contains(where: rule.matches(host:)),
+                  self.lastFront?.bundleId == id, self.lastFront?.tab == tab.tab, self.lastFront?.host.isEmpty == true
+            else { return }
+            DiagLogMac.log("holding an empty tab for \(rule.name)")
+            self.pending = (rule, tab)
+            self.panel.show(name: rule.name, status: self.store.status(of: rule), over: nil,
+                            pid: pid, toolbar: BrowserWatcher.toolbarHeight(id))
         }
     }
 
