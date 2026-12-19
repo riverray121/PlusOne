@@ -67,15 +67,20 @@ final class GatePanel {
         window.setFrame(frame, display: true)
     }
 
-    // Mission Control covers a whole screen with a Dock window at layer 20,
-    // the Dock's own level, so the size tells it apart from the Dock.
+    // Mission Control covers a whole screen with a window above normal
+    // windows: from macOS 27 a WindowManager window at layer 19, before it a
+    // Dock window at layer 20. From macOS 27 the Dock keeps a screen-sized
+    // window at layer 20 at all times, so only WindowManager's counts there.
+    private static let missionControlOwner = ProcessInfo.processInfo.isOperatingSystemAtLeast(
+        OperatingSystemVersion(majorVersion: 27, minorVersion: 0, patchVersion: 0)) ? "WindowManager" : "Dock"
+
     private static func missionControlOpen() -> Bool {
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]
         else { return false }
         let screens = NSScreen.screens.map(\.frame.size)
         return list.contains { info in
-            guard (info[kCGWindowOwnerName as String] as? String) == "Dock",
-                  ((info[kCGWindowLayer as String] as? Int) ?? 0) >= 20,
+            guard (info[kCGWindowOwnerName as String] as? String) == missionControlOwner,
+                  ((info[kCGWindowLayer as String] as? Int) ?? 0) >= 19,
                   let bounds = info[kCGWindowBounds as String] as? [String: CGFloat],
                   let w = bounds["Width"], let h = bounds["Height"] else { return false }
             return screens.contains { $0.width == w && $0.height == h }
