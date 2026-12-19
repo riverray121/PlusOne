@@ -63,7 +63,7 @@ final class Coordinator {
     // Removes the cover from domains no rule gates any more, and resends a
     // changed rule's cover to its current domains.
     private func clearDroppedCovers() {
-        let domains = Dictionary(uniqueKeysWithValues: store.rules.map { ($0.id, $0.domains) })
+        let domains = Dictionary(store.rules.map { ($0.id, $0.domains) }, uniquingKeysWith: { first, _ in first })
         for (id, old) in coveredDomains where domains[id] != old {
             let dropped = old.filter { !(domains[id] ?? []).contains($0) }
             if !dropped.isEmpty { watcher.setCover(nil, on: dropped) }
