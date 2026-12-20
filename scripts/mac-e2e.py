@@ -188,6 +188,8 @@ def assert_cover_fills(s, tab, name):
                      "[[2,2],[innerWidth-30,2],[2,innerHeight-2],[innerWidth-30,innerHeight-2],[innerWidth/2,innerHeight/2]]"
                      ".map(function(p){return document.elementFromPoint(p[0],p[1])===g}).join(',')")
     assert hits == "true,true,true,true,true", f"gate is not on top everywhere ({hits})"
+    hidden = s.js(tab, "getComputedStyle(document.body).opacity+','+getComputedStyle(document.documentElement).overflowY")
+    assert hidden == "0,hidden", f"the page under the gate is visible or scrollable (opacity, overflow: {hidden})"
     dark = s.js(tab, "String(matchMedia('(prefers-color-scheme: dark)').matches)") == "true"
     shot = capture(page_area(s, tab), name)
     if shot is None:

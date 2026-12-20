@@ -290,7 +290,21 @@ final class BrowserWatcher {
       var h=location.hostname;
       if(!s.domains.some(function(d){return h===d||h.endsWith('.'+d)}))return;
       var g=document.getElementById('plusone-gate');
-      if(!s.title){if(g){clearInterval(g._t);g.remove()}return}
+      var hide=document.getElementById('plusone-gate-page');
+      if(!s.title){
+        if(g){clearInterval(g._t);g.remove()}
+        if(hide)hide.remove();
+        document.documentElement.classList.remove('plusone-gated');
+        return;
+      }
+      // The page itself goes invisible and still under the gate: browsers
+      // draw it under their translucent toolbar, and it would scroll there.
+      if(!hide){
+        hide=document.createElement('style');hide.id='plusone-gate-page';
+        hide.textContent='html.plusone-gated{overflow:hidden!important;background:#fff!important}html.plusone-gated body{opacity:0!important;pointer-events:none!important}@media (prefers-color-scheme:dark){html.plusone-gated{background:#1e1e1e!important}}';
+      }
+      if(!hide.isConnected)document.documentElement.appendChild(hide);
+      document.documentElement.classList.add('plusone-gated');
       if(!g){g=document.createElement('div');g.id='plusone-gate';g.attachShadow({mode:'open'})}
       if(!g.isConnected)document.documentElement.appendChild(g);
       if(g._k===s.key&&g.shadowRoot.childNodes.length)return;
@@ -305,6 +319,8 @@ final class BrowserWatcher {
       el('s','PlusOne');el('t',s.title);var c=s.until?el('c',''):null;el('s',s.detail);
       function tick(){
         document.querySelectorAll('video,audio').forEach(function(m){m.pause()});
+        // Pages that rewrite the root element's classes would drop the hiding.
+        document.documentElement.classList.add('plusone-gated');
         if(!c)return;
         var n=Math.max(0,Math.ceil((s.until-Date.now())/1000));
         c.textContent=n>=3600?Math.floor(n/3600)+':'+String(Math.floor(n%3600/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0'):Math.floor(n/60)+':'+String(n%60).padStart(2,'0');
