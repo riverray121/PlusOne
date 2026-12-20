@@ -39,6 +39,7 @@ struct FilterPolicy: Codable, Equatable {
 
     func site(for host: String) -> Site? {
         let host = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        guard !SiteRule.neverGated.contains(host) else { return nil }
         return sites.first { site in site.domains.contains { host == $0 || host.hasSuffix("." + $0) } }
     }
 }

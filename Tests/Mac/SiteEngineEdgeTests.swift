@@ -125,9 +125,14 @@ final class SiteEngineEdgeTests: XCTestCase {
         for host in ["youtube.com", "WWW.YouTube.com", "m.youtube.com", "music.youtube.com", "youtu.be", "youtube.com."] {
             XCTAssertTrue(rule.matches(host: host), host)
         }
-        for host in ["notyoutube.com", "youtube.com.example.org", "youtube.co", "be", ""] {
+        for host in ["notyoutube.com", "youtube.com.example.org", "youtube.co", "be", "", "accounts.youtube.com", "ACCOUNTS.YOUTUBE.COM."] {
             XCTAssertFalse(rule.matches(host: host), host)
         }
+    }
+
+    func testGoogleSignInHostIsNeverGatedByTheFilter() {
+        XCTAssertNil(FilterPolicy.fallback.site(for: "accounts.youtube.com"))
+        XCTAssertNotNil(FilterPolicy.fallback.site(for: "www.youtube.com"))
     }
 
     func testOverlappingRulesResolveToTheFirstInBothAppAndFilter() {

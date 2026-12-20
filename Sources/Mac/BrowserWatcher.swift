@@ -225,7 +225,8 @@ final class BrowserWatcher {
     func setCover(_ cover: Cover?, on domains: [String]) {
         let state = cover.map { c -> String in
             let fields: [String: Any] = ["title": c.title, "detail": c.detail, "until": c.until * 1000,
-                                         "key": "\(c.title)|\(c.until)", "domains": domains]
+                                         "key": "\(c.title)|\(c.until)", "domains": domains,
+                                         "never": Array(SiteRule.neverGated)]
             return (try? JSONSerialization.data(withJSONObject: fields)).flatMap { String(data: $0, encoding: .utf8) } ?? "null"
         } ?? "{\"domains\":\((try? JSONSerialization.data(withJSONObject: domains)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]")}"
         let js = Self.escape("(\(Self.coverScript))(\(state))")
@@ -288,6 +289,7 @@ final class BrowserWatcher {
     private static let coverScript = """
     function(s){
       var h=location.hostname;
+      if((s.never||[]).indexOf(h)>=0)return;
       if(!s.domains.some(function(d){return h===d||h.endsWith('.'+d)}))return;
       var g=document.getElementById('plusone-gate');
       var hide=document.getElementById('plusone-gate-page');

@@ -23,8 +23,14 @@ struct SiteRule: Codable, Identifiable, Equatable {
     // treats it.
     func matches(host: String) -> Bool {
         let host = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        guard !Self.neverGated.contains(host) else { return false }
         return domains.contains { host == $0 || host.hasSuffix("." + $0) }
     }
+
+    // Hosts no rule gates. Signing in to any Google account, on any site,
+    // passes through accounts.youtube.com to set the YouTube session; gating
+    // it breaks Google sign-in everywhere while YouTube is closed.
+    static let neverGated: Set<String> = ["accounts.youtube.com"]
 
     // Domains typed into the rule editor, separated by commas, spaces or
     // lines. Accepts pasted addresses (https://www.x.com/home) and keeps
