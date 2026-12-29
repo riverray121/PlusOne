@@ -137,7 +137,13 @@ struct SiteEngine {
             let idle = now.timeIntervalSince(last)
             if idle >= TimeInterval(rule.breakSeconds) { state.continuousUse = 0 }
             if idle >= TimeInterval(rule.shortBreakSeconds) { state.sinceShortBreak = 0 }
-            if state.open, idle >= Self.idleClose { state.open = false }
+            // Closing for idleness ends the session: the next visit counts
+            // down again and starts with the full use allowance.
+            if state.open, idle >= Self.idleClose {
+                state.open = false
+                state.continuousUse = 0
+                state.sinceShortBreak = 0
+            }
         }
         return state
     }

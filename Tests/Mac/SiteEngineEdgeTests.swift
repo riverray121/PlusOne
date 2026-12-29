@@ -119,6 +119,20 @@ final class SiteEngineEdgeTests: XCTestCase {
         XCTAssertEqual(engine.status(state, at: at(ends + SiteEngine.idleClose)), .closed)
     }
 
+    func testIdleCloseStartsTheNextSessionWithTheFullUseAllowance() {
+        let engine = rule(countdown: 30, use: 300, pause: 180)
+        var (state, opened) = open(engine, at: 0)
+        state = use(engine, state, from: opened, seconds: 120)
+        // Away long enough to idle close, but shorter than a break.
+        let back = opened + 120 + SiteEngine.idleClose + 10
+        XCTAssertEqual(engine.status(state, at: at(back)), .closed)
+        var reopened: TimeInterval
+        (state, reopened) = open(engine, state, at: back)
+        state = use(engine, state, from: reopened, seconds: 290)
+        XCTAssertEqual(engine.status(state, at: at(reopened + 290)), .open,
+                       "a new session after a countdown gets the whole 5 minutes")
+    }
+
     func testHostMatchingEdges() {
         let rule = SiteRule(name: "YouTube", domains: ["youtube.com", "youtu.be"], countdownSeconds: 30,
                             useBeforeBreakSeconds: 0, breakSeconds: 0, hourlyAllowanceSeconds: 0)
