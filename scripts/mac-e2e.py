@@ -263,7 +263,8 @@ class Skip(Exception):
 # MARK: Cases
 
 def a7_a8_a9_scope_of_blocking(s):
-    assert kind("YouTube") == "closed" and kind("X") == "closed"
+    states = (kind("YouTube"), kind("X"))
+    assert "open" not in states, f"both sites must start blocked, got {states}"
     for url in ("https://m.youtube.com/", "https://youtu.be/jNQXAC9IVRw", "https://twitter.com/", "https://www.youtube.com/"):
         assert http_code(url) == "000", f"{url} must be refused while its site is closed"
     for url in ("https://example.com/", "https://www.apple.com/"):

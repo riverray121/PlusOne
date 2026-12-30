@@ -57,10 +57,17 @@ final class BrowserWatcher {
     }
 
     // Height of the browser's toolbar, tab bar and bookmarks bar, which the
-    // gate leaves uncovered so tabs stay usable.
+    // gate leaves uncovered so tabs stay usable. This is the fallback for a
+    // window none of whose pages has been measured yet; the real height
+    // depends on which bars are showing.
     static func toolbarHeight(_ bundleId: String) -> CGFloat {
         bundleId.hasPrefix("com.apple.Safari") ? 116 : 88
     }
+
+    // Measured toolbar heights per browser window, from a page in it.
+    // Error pages and the Start Page run no scripts, so the gate panel over
+    // them uses the last measurement of their window.
+    private var measuredToolbars: [String: CGFloat] = [:]
 
     private var timer: Timer?
     private var activation: NSObjectProtocol?
@@ -105,7 +112,6 @@ final class BrowserWatcher {
             return (get \(script)) & linefeed & (item 1 of b) & "," & (item 2 of b) & "," & (item 3 of b) & "," & (item 4 of b) & linefeed & \(Self.tabScript(id)) & linefeed & c & linefeed & (get \(Self.titleScript(id)))
         end tell
         """
-        let toolbar = Self.toolbarHeight(id)
         let pid = app.processIdentifier
         queue.async {
             var error: NSDictionary?
@@ -114,15 +120,23 @@ final class BrowserWatcher {
             let url = lines.first.flatMap { URL(string: $0) }
             let host = url?.host?.lowercased() ?? ""
             let path = url?.path ?? ""
-            let frame = lines.count > 1 ? Self.contentFrame(bounds: lines[1], toolbar: toolbar) : nil
+            let bounds = lines.count > 1 ? lines[1] : ""
             let tab = lines.count > 2 ? lines[2] : ""
-            let covered = lines.count > 3 && lines[3] == "true"
+            let page = lines.count > 3 ? lines[3].split(separator: "|").map(String.init) : []
+            let covered = page.first == "true"
+            let measured = page.count > 1 ? Double(page[1]).map { CGFloat($0) } : nil
             let failed = !host.isEmpty && lines.count > 4
                 && Self.isErrorPage(title: lines[4...].joined(separator: "\n"), host: host)
             Task { @MainActor in
                 // Drop a reply that a newer poll or an app switch overtook.
                 guard current == self.generation,
                       NSWorkspace.shared.frontmostApplication?.bundleIdentifier == id else { return }
+                // Safari tabs name their window ("window:index"); Chromium
+                // tab ids do not, so its windows share one measurement.
+                let window = id + ":" + (tab.split(separator: ":").first.map(String.init) ?? "")
+                if let measured, (40...300).contains(measured) { self.measuredToolbars[window] = measured }
+                let toolbar = self.measuredToolbars[window] ?? Self.toolbarHeight(id)
+                let frame = Self.contentFrame(bounds: bounds, toolbar: toolbar)
                 self.onFront?(Front(bundleId: id, host: host, path: path, tab: tab, covered: covered, failed: failed, contentFrame: frame, pid: pid, toolbarHeight: toolbar))
             }
         }
@@ -252,7 +266,8 @@ final class BrowserWatcher {
     }
 
     // Runs in the front tab on every poll. Hides YouTube Shorts wherever
-    // YouTube lists them, and reports whether the in-page gate covers the tab.
+    // YouTube lists them, and reports whether the in-page gate covers the tab
+    // and the height of the browser's bars above the page.
     private static let pageScript = """
     (function(){
       if(/(^|\\.)youtube\\.com$/.test(location.hostname)&&!document.getElementById('plusone-noshorts')){
@@ -260,7 +275,7 @@ final class BrowserWatcher {
         s.textContent='\(shortsSelectors.joined(separator: ","))'+'{display:none!important}';
         document.documentElement.appendChild(s);
       }
-      return !!document.getElementById('plusone-gate');
+      return (!!document.getElementById('plusone-gate'))+'|'+(outerHeight-innerHeight);
     })()
     """
 

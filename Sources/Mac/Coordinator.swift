@@ -139,8 +139,8 @@ final class Coordinator {
             else { return }
             DiagLogMac.log("holding an empty tab for \(rule.name)")
             self.pending = (rule, tab)
-            self.panel.show(name: rule.name, status: self.store.status(of: rule), over: nil,
-                            pid: pid, toolbar: BrowserWatcher.toolbarHeight(id))
+            self.panel.show(name: rule.name, status: self.store.status(of: rule), over: tab.contentFrame,
+                            pid: pid, toolbar: tab.toolbarHeight)
         }
     }
 
