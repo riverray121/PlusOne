@@ -56,7 +56,7 @@ final class SiteEngineTests: XCTestCase {
 
     func testCountdownLeftUnattendedClosesAgain() {
         let state = x.startCountdown(SiteState(), at: at(0))
-        XCTAssertEqual(x.status(state, at: at(30 + 121)), .closed)
+        XCTAssertEqual(x.status(state, at: at(30 + SiteEngine.idleClose + 1)), .closed)
     }
 
     func testXBreaksAfterThreeMinutesOfUseForThreeMinutes() {
@@ -69,7 +69,7 @@ final class SiteEngineTests: XCTestCase {
         }
         XCTAssertEqual(remaining, 180, accuracy: 1)
         XCTAssertEqual(x.status(state, at: at(opened + 361)), .open, "the break ends with the site open")
-        XCTAssertEqual(x.status(state, at: at(opened + 360 + 121)), .closed, "unused after the break, it closes")
+        XCTAssertEqual(x.status(state, at: at(opened + 360 + SiteEngine.idleClose + 1)), .closed, "unused after the break, it closes")
     }
 
     func testXAllowsTenMinutesPerClockHour() {
@@ -149,11 +149,11 @@ final class SiteEngineTests: XCTestCase {
         XCTAssertEqual(state.continuousUse, 600, accuracy: 6)
     }
 
-    func testUnusedOpenSiteClosesAfterTwoMinutes() {
+    func testUnusedOpenSiteClosesAfterTheIdleTime() {
         var (state, opened) = open(x, at: 0)
         state = x.recordUse(state, at: at(opened))
-        XCTAssertEqual(x.status(state, at: at(opened + 119)), .open)
-        XCTAssertEqual(x.status(state, at: at(opened + 121)), .closed)
+        XCTAssertEqual(x.status(state, at: at(opened + SiteEngine.idleClose - 1)), .open)
+        XCTAssertEqual(x.status(state, at: at(opened + SiteEngine.idleClose + 1)), .closed)
     }
 
     // A laptop asleep with the site open must not bank the sleep as use.
@@ -198,8 +198,9 @@ final class SiteEngineTests: XCTestCase {
         let engine = SiteEngine(rule: rule)
         var state = engine.startCountdown(SiteState(), at: at(0))
         state = engine.recordUse(state, at: at(0))
-        XCTAssertEqual(engine.status(state, at: at(300)), .closed)
-        state = engine.startCountdown(state, at: at(300))
-        XCTAssertEqual(engine.status(state, at: at(300)), .open)
+        let later = SiteEngine.idleClose + 60
+        XCTAssertEqual(engine.status(state, at: at(later)), .closed)
+        state = engine.startCountdown(state, at: at(later))
+        XCTAssertEqual(engine.status(state, at: at(later)), .open)
     }
 }

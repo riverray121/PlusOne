@@ -133,6 +133,32 @@ final class SiteEngineEdgeTests: XCTestCase {
                        "a new session after a countdown gets the whole 5 minutes")
     }
 
+    // The owner's pattern: YouTube, a few minutes on X, back to YouTube.
+    func testSwitchingToAnotherSiteForAFewMinutesNeedsNoNewCountdown() {
+        let youtube = rule(countdown: 30, use: 600, pause: 30)
+        var (state, opened) = open(youtube, at: 0)
+        state = use(youtube, state, from: opened, seconds: 60)
+        let back = opened + 60 + 300
+        XCTAssertEqual(youtube.status(state, at: at(back)), .open, "five minutes on another site keeps YouTube open")
+        state = use(youtube, state, from: back, seconds: 200)
+        XCTAssertEqual(youtube.status(state, at: at(back + 200)), .open)
+    }
+
+    func testSpentAllowanceStartsTheNextHourWithTheFullUseAllowance() {
+        let x = rule(countdown: 30, use: 300, pause: 180, hourly: 400)
+        // A full session and its break, then the allowance runs out 100 s
+        // into the next session, at 10:59:50.
+        var (state, opened) = open(x, at: 2980)
+        state = use(x, state, from: opened, seconds: 300)
+        state = use(x, state, from: opened + 300 + 180, seconds: 100)
+        guard case .allowanceSpent = x.status(state, at: at(3595)) else { return XCTFail("allowance should be spent") }
+        // Back 10 s into the new hour, less than a break length later.
+        var reopened: TimeInterval
+        (state, reopened) = open(x, state, at: 3600)
+        state = use(x, state, from: reopened, seconds: 290)
+        XCTAssertEqual(x.status(state, at: at(reopened + 290)), .open, "the new hour's session gets the whole 5 minutes")
+    }
+
     func testHostMatchingEdges() {
         let rule = SiteRule(name: "YouTube", domains: ["youtube.com", "youtu.be"], countdownSeconds: 30,
                             useBeforeBreakSeconds: 0, breakSeconds: 0, hourlyAllowanceSeconds: 0)

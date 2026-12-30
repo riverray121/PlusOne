@@ -46,6 +46,22 @@ final class Coordinator {
         Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.filter.refreshEnabled() }
         }
+        // Use reports from the front tab do not see media playing elsewhere;
+        // this keeps such a site from closing for idleness and counts it
+        // toward its limits.
+        Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.countPlayingMedia() }
+        }
+    }
+
+    private func countPlayingMedia() {
+        watcher.playingHosts(on: store.rules.flatMap(\.domains)) { [weak self] hosts in
+            guard let self else { return }
+            let playing = Set(hosts.compactMap { self.rule(for: $0)?.id })
+            for rule in self.store.rules where playing.contains(rule.id) && self.store.status(of: rule).allowsUse {
+                self.store.recordUse(siteId: rule.id)
+            }
+        }
     }
 
     private func pushPolicy() {

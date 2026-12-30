@@ -33,7 +33,7 @@ enum SiteStatus: Equatable {
 struct SiteEngine {
     // An open site with no use for this long closes; the next visit counts
     // down again.
-    static let idleClose: TimeInterval = 2 * 60
+    static let idleClose: TimeInterval = 10 * 60
     // Longest gap one use report may bank. Reports arrive every few seconds;
     // a longer gap is sleep, a pause or a closed browser, and banks nothing.
     static let maxReportGap: TimeInterval = 15
@@ -103,7 +103,11 @@ struct SiteEngine {
         }
         if rule.hourlyAllowanceSeconds > 0,
            state.usedThisHour >= TimeInterval(rule.hourlyAllowanceSeconds) {
+            // The rest of the hour is longer than any break, so the next
+            // session starts with the full use allowance.
             state.open = false
+            state.continuousUse = 0
+            state.sinceShortBreak = 0
         }
         return state
     }

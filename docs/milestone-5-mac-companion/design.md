@@ -18,9 +18,11 @@ enforced breaks, and an hourly allowance. Screen Time's blocking APIs
 - Visiting a closed site starts its countdown in a floating PlusOne window
   over the browser; the filter drops the site's connections until the
   countdown ends, then the app reloads the browser's front tab.
-  An open site stays open until it goes unused for 2 minutes, after which
-  the next visit counts down again.
-- Use counts while the site is in the front tab of the front browser,
+  An open site stays open until it goes unused for 10 minutes, after which
+  the next visit counts down again. Running out of the hourly allowance
+  ends the session: the next hour starts with the full use time.
+- Use counts while the site is in the front tab of the front browser, or
+  while any tab of the site, in any window, plays video or audio,
   read through Apple Events (Safari and Chromium browsers). The optional
   browser extension also reports use, including media playing in a
   background tab.

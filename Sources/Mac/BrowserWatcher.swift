@@ -278,6 +278,42 @@ final class BrowserWatcher {
         "yt-tab-shape[tab-title=\"Shorts\"]",
     ]
 
+    // Hosts of tabs, in any window of a running browser, that are playing
+    // video or audio and whose address contains one of these domains. A
+    // video left playing in a background tab is still use of its site.
+    func playingHosts(on domains: [String], completion: @escaping ([String]) -> Void) {
+        let match = domains.map { "u contains \"\($0)\"" }.joined(separator: " or ")
+        guard !match.isEmpty else { return completion([]) }
+        let js = Self.escape("[].some.call(document.querySelectorAll('video,audio'),function(m){return !m.paused&&!m.ended&&m.readyState>2})?location.hostname:''")
+        let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+        let browsers = Self.scripts.keys.filter { running.contains($0) }
+        guard !browsers.isEmpty else { return completion([]) }
+        queue.async {
+            var hosts: [String] = []
+            for id in browsers {
+                let run = id.hasPrefix("com.apple.Safari") ? "do JavaScript \"\(js)\" in t" : "execute t javascript \"\(js)\""
+                let source = """
+                tell application id "\(id)"
+                    set out to ""
+                    repeat with w in windows
+                        repeat with t in tabs of w
+                            try
+                                set u to URL of t
+                                if \(match) then set out to out & (\(run)) & linefeed
+                            end try
+                        end repeat
+                    end repeat
+                    return out
+                end tell
+                """
+                var error: NSDictionary?
+                let out = NSAppleScript(source: source)?.executeAndReturnError(&error).stringValue ?? ""
+                hosts += out.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
+            }
+            Task { @MainActor in completion(hosts) }
+        }
+    }
+
     // Escapes text for an AppleScript string literal.
     private static func escape(_ text: String) -> String {
         text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")

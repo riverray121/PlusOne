@@ -58,7 +58,10 @@ Test rules:
 | B6 | Hourly allowance | Use X until 45 s this hour | Status "done for this hour"; gate says it resets at the top of the hour | auto |
 | B7 | Top-of-hour reset | Spend the allowance, wait for the next clock hour | Allowance resets | manual |
 | B8 | Video pauses at a break and stays paused | Play a YouTube video until the break | Video pauses within 1 s; pressing play or space under the gate does not resume it | auto (pause), manual (keys) |
-| B9 | Idle close | Open X, leave it out of the front for 2 min | Status closed; the next visit counts down again | auto (slow) |
+| B9 | Idle close | Open X, leave it out of the front for 10 min with nothing playing | Status closed; the next visit counts down again | auto (slow) |
+| B11 | Switching between gated sites | YouTube 1 min, X 5 min, back to YouTube | YouTube still open, no countdown | unit test |
+| B12 | Media playing in a background tab | Play a YouTube video, switch to another tab for 3 min | YouTube stays open and the time counts as use | manual |
+| B13 | Allowance spent just before the hour | Spend X's allowance at :59, reopen at :00 | The new session gets the full use time | unit test |
 | B10 | Stepping away for a break length counts as the break | Use X 15 s, leave 10 s, use again | Continuous use restarts from zero | unit test |
 
 ### C. The gate

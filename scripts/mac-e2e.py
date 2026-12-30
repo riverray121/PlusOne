@@ -458,10 +458,10 @@ def f3_quitting_closes_open_sites(s):
 def b9_idle_close(s):
     s.select(s.other_tab)
     wait_for("YouTube open", lambda: kind("YouTube") == "open", 15)
-    wait_for("idle close", lambda: kind("YouTube") == "closed", 140, every=2)
+    wait_for("idle close", lambda: kind("YouTube") == "closed", SiteIdle + 20, every=5)
 
 
-SiteIdle = 120
+SiteIdle = 600
 
 CASES = [
     ("A1 closed site blocked", a1_closed_site_blocked, False),
