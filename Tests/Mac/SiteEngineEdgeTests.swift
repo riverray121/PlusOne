@@ -170,6 +170,11 @@ final class SiteEngineEdgeTests: XCTestCase {
         }
     }
 
+    func testRulesSavedBeforeTheOnOffSwitchDecodeAsOn() throws {
+        let rule = #"{"id":"0FD0E1F0-6EA6-4F03-BAD0-C1F5B61865FF","name":"X","domains":["x.com"],"countdownSeconds":30,"useBeforeBreakSeconds":300,"breakSeconds":180,"hourlyAllowanceSeconds":600}"#
+        XCTAssertTrue(try JSONDecoder().decode(SiteRule.self, from: Data(rule.utf8)).enabled)
+    }
+
     func testGoogleSignInHostIsNeverGatedByTheFilter() {
         XCTAssertNil(FilterPolicy.fallback.site(for: "accounts.youtube.com"))
         XCTAssertNotNil(FilterPolicy.fallback.site(for: "www.youtube.com"))

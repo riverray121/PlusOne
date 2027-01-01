@@ -270,15 +270,16 @@ def a7_a8_a9_scope_of_blocking(s):
     for url in ("https://example.com/", "https://www.apple.com/"):
         assert http_code(url) not in ("000", ""), f"{url} is not gated and must load"
     assert resolves("youtube.com"), "names of closed sites still resolve"
-    # The refusals above count as visits from another app and start countdowns.
-    wait_for("both sites open", lambda: kind("X") == "open" and kind("YouTube") == "open", 15)
-    wait_for("both sites idle closed", lambda: kind("X") == "closed" and kind("YouTube") == "closed",
-             SiteIdle + 10, every=2)
+    time.sleep(2)
+    states = (kind("YouTube"), kind("X"))
+    assert states == ("closed", "closed"), f"requests from other apps must not start countdowns, got {states}"
 
 
 def a1_closed_site_blocked(s):
     assert kind("X") == "closed", f"X should start closed, is {kind('X')}"
     assert http_code("https://x.com/") == "000", "a closed site must be refused"
+    time.sleep(2)
+    assert kind("X") == "closed", "a request from another app must not start the countdown"
 
 
 def a2_a3_new_tab_counts_down_then_loads(s):
@@ -447,8 +448,9 @@ def g1_panel_never_covers_browser_settings(s):
 
 def f3_quitting_closes_open_sites(s):
     if kind("YouTube") != "open":
-        http_code("https://www.youtube.com/")
-        wait_for("YouTube open", lambda: kind("YouTube") == "open", 15)
+        tab = s.new_tab("https://www.youtube.com/")
+        wait_for("YouTube open", lambda: kind("YouTube") == "open", 20)
+        s.tell(f"close tab {tab}")
     run("pkill", "-x", "PlusOne")
     try:
         wait_for("YouTube refused with PlusOne quit", lambda: http_code("https://www.youtube.com/") == "000", 45, every=5)
@@ -456,10 +458,36 @@ def f3_quitting_closes_open_sites(s):
         restart_app()
 
 
+def h1_switched_off_site_is_never_blocked(s):
+    rules = json.loads(read_pref("siteRules"))
+    for r in rules:
+        if r["name"] == "YouTube":
+            r["enabled"] = False
+    run("pkill", "-x", "PlusOne")
+    write_pref("siteRules", json.dumps(rules))
+    restart_app()
+    try:
+        assert kind("YouTube") == "open", f"a switched-off site reads as open, got {kind('YouTube')}"
+        assert http_code("https://www.youtube.com/") not in ("000", ""), "a switched-off site must load"
+        tab = s.new_tab("https://www.youtube.com/")
+        time.sleep(3)
+        assert s.gate_text(tab) == "", "a switched-off site gets no gate"
+        assert panel_rects() == [], "a switched-off site gets no panel"
+        s.tell(f"close tab {tab}")
+    finally:
+        run("pkill", "-x", "PlusOne")
+        write_pref("siteRules", json.dumps(TEST_RULES))
+        restart_app()
+
+
 def b9_idle_close(s):
     s.select(s.other_tab)
     wait_for("YouTube open", lambda: kind("YouTube") == "open", 15)
     wait_for("idle close", lambda: kind("YouTube") == "closed", SiteIdle + 20, every=5)
+    # Its tab is still open in the background and keeps fetching; only a
+    # visit may start the countdown.
+    time.sleep(20)
+    assert kind("YouTube") == "closed", f"a background tab's requests started a countdown ({kind('YouTube')})"
 
 
 SiteIdle = 600
@@ -479,6 +507,7 @@ CASES = [
     ("B4-B8-C1-C2 short break pauses video, gate renders", b4_b8_c1_c2_short_break_pauses_video, False),
     ("F1-F2 state and rules survive relaunch", f1_f2_state_and_rules_survive_relaunch, False),
     ("G1 panel never covers browser settings", g1_panel_never_covers_browser_settings, False),
+    ("H1 switched-off site is never blocked", h1_switched_off_site_is_never_blocked, False),
     ("B9 idle close", b9_idle_close, True),
     ("F3 quitting PlusOne closes open sites", f3_quitting_closes_open_sites, False),
 ]

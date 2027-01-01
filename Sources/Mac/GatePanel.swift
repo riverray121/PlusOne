@@ -170,7 +170,7 @@ struct GateView: View {
                 .foregroundStyle(.secondary)
             Text(title)
                 .font(.title2.bold())
-            if let remaining {
+            if let remaining, remaining >= 0.5 {
                 Text(clock(remaining))
                     .font(.system(size: 54, weight: .semibold).monospacedDigit())
             }
@@ -208,6 +208,7 @@ enum GateText {
     static func detail(_ status: SiteStatus) -> String {
         switch status {
         case .closed: return "The countdown starts when you come back to this tab."
+        case .countingDown(let remaining) where remaining < 0.5: return "Opening now."
         case .countingDown, .open: return "The page loads when the timer ends."
         case .onBreak: return "You've used it for a while. It opens again when the break ends."
         case .allowanceSpent: return "You've used this hour's allowance. It resets at the top of the hour."

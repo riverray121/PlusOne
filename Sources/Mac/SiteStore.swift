@@ -69,7 +69,8 @@ final class SiteStore: ObservableObject {
     }
 
     func status(of rule: SiteRule, at now: Date = Date()) -> SiteStatus {
-        SiteEngine(rule: rule).status(states[rule.id] ?? SiteState(), at: now)
+        guard rule.enabled else { return .open }
+        return SiteEngine(rule: rule).status(states[rule.id] ?? SiteState(), at: now)
     }
 
     func usedThisHour(_ rule: SiteRule, at now: Date = Date()) -> TimeInterval {

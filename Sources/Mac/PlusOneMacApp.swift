@@ -134,6 +134,7 @@ struct MenuContent: View {
     }
 
     private func statusText(_ rule: SiteRule) -> String {
+        guard rule.enabled else { return "Off. Not blocked." }
         let now = store.now
         var text: String
         switch store.status(of: rule, at: now) {
@@ -233,6 +234,7 @@ struct RuleEditor: View {
     var body: some View {
         Form {
             Section {
+                Toggle("Block this site", isOn: $rule.enabled)
                 TextField("Name", text: $rule.name)
                 TextField("Domains", text: $domainsText, prompt: Text("x.com, twitter.com"))
                     .onChange(of: domainsText) { _, text in rule.domains = SiteRule.domains(from: text) }

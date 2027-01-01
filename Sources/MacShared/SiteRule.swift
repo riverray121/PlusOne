@@ -18,6 +18,9 @@ struct SiteRule: Codable, Identifiable, Equatable {
     // kind. 0 = none.
     var shortUseBeforeBreakSeconds = 0
     var shortBreakSeconds = 0
+    // Off: the site is never blocked, counted or covered; the rule and its
+    // settings stay for when it is turned back on.
+    var enabled = true
 
     // A trailing dot is the same host ("x.com." is x.com), as the filter
     // treats it.
@@ -76,7 +79,7 @@ struct SiteRule: Codable, Identifiable, Equatable {
 extension SiteRule {
     private enum CodingKeys: String, CodingKey {
         case id, name, domains, countdownSeconds, useBeforeBreakSeconds, breakSeconds,
-             hourlyAllowanceSeconds, shortUseBeforeBreakSeconds, shortBreakSeconds
+             hourlyAllowanceSeconds, shortUseBeforeBreakSeconds, shortBreakSeconds, enabled
     }
 
     init(from decoder: Decoder) throws {
@@ -90,5 +93,6 @@ extension SiteRule {
         hourlyAllowanceSeconds = try c.decode(Int.self, forKey: .hourlyAllowanceSeconds)
         shortUseBeforeBreakSeconds = try c.decodeIfPresent(Int.self, forKey: .shortUseBeforeBreakSeconds) ?? 0
         shortBreakSeconds = try c.decodeIfPresent(Int.self, forKey: .shortBreakSeconds) ?? 0
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
     }
 }

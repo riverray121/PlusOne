@@ -117,16 +117,24 @@ final class Coordinator {
     }
 
     private func rule(for host: String) -> SiteRule? {
-        store.rules.first { $0.matches(host: host) }
+        store.rules.first { $0.enabled && $0.matches(host: host) }
     }
 
     private func blocked(siteId: String) {
-        guard let rule = store.rules.first(where: { $0.id.uuidString == siteId }) else { return }
+        guard let rule = store.rules.first(where: { $0.id.uuidString == siteId }), rule.enabled else { return }
+        let front = NSWorkspace.shared.frontmostApplication
+        // Only a visit starts a countdown: the site in the front tab of the
+        // front browser, or an empty front tab it was typed into. Background
+        // tabs, other apps and a sleeping Mac keep requesting sites, and
+        // counting those down would open a site nobody asked for.
+        let visiting = lastFront.map { tab in
+            tab.bundleId == front?.bundleIdentifier && (tab.host.isEmpty || rule.matches(host: tab.host))
+        } ?? false
+        guard visiting, CGDisplayIsAsleep(CGMainDisplayID()) == 0 else { return }
         if store.status(of: rule) == .closed {
             DiagLogMac.log("filter blocked \(rule.name); countdown starts")
             store.startCountdown(siteId: rule.id)
         }
-        let front = NSWorkspace.shared.frontmostApplication
         guard let id = front?.bundleIdentifier, BrowserWatcher.isBrowser(id), let pid = front?.processIdentifier,
               let tab = lastFront, tab.bundleId == id, tab.host.isEmpty,
               pending?.tab.tab != tab.tab || pending?.rule.id != rule.id else { return }
